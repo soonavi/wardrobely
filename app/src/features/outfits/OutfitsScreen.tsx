@@ -26,6 +26,7 @@ import { resolveGarmentImageUrls } from "../../lib/garmentImage";
 import { mergeCustomization, type Customization } from "../creator/customization";
 import {
   resolveGarmentColor,
+  flattenOuter,
   resolveOutfitSlots,
   type EquipSlot,
 } from "../avatar3d/garmentVisual";
@@ -39,11 +40,12 @@ import { colors, radius, type } from "../../lib/theme";
  *
  * `EquipSlot` also contains `accessory` (the 3D character wears it at the
  * neckline), but `AvatarPreview` is a 2D vector illustration with no geometry
- * for one, so there is nowhere to put its colour. Listed explicitly, and typed
+ * for one, so there is nowhere to put its colour. `outer` is folded into the
+ * figure's single torso layer by `flattenOuter`. Listed explicitly, and typed
  * against `EquipSlot`, so that adding a slot to the shared vocabulary forces a
  * decision here instead of silently going unrendered.
  */
-const PREVIEW_SLOTS = ["top", "bottom", "shoes"] as const satisfies readonly EquipSlot[];
+const PREVIEW_SLOTS = ["top", "outer", "bottom", "shoes"] as const satisfies readonly EquipSlot[];
 
 /**
  * Which of an outfit's garments the share card shows, per slot.
@@ -60,7 +62,7 @@ const PREVIEW_SLOTS = ["top", "bottom", "shoes"] as const satisfies readonly Equ
 function buildEquippedFromOutfit(outfit: OutfitWithItems): AvatarPreviewEquipped {
   const { bySlot } = resolveOutfitSlots(outfit.items);
 
-  const equipped: AvatarPreviewEquipped = {};
+  const equipped: AvatarPreviewEquipped & { outer?: AvatarPreviewEquipped["top"] } = {};
   PREVIEW_SLOTS.forEach((slot) => {
     const item = bySlot[slot];
     if (!item) return;
@@ -71,7 +73,7 @@ function buildEquippedFromOutfit(outfit: OutfitWithItems): AvatarPreviewEquipped
     };
   });
 
-  return equipped;
+  return flattenOuter(equipped);
 }
 
 const PREVIEW_STACK_SIZE = 3;

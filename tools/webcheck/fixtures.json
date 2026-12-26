@@ -254,6 +254,282 @@
         "wait": 2200,
         "shot": "02-onboarding-skin"
       }
+    ],
+    "photos": [
+      {
+        "go": "/tryon",
+        "wait": 7000
+      },
+      {
+        "tap": "Washed jeans",
+        "wait": 2500
+      },
+      {
+        "tap": "Striped tee",
+        "wait": 2500,
+        "shot": "01-striped"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "02-striped-side"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "03-striped-back"
+      },
+      {
+        "drag": {
+          "dx": -220,
+          "y": 260
+        }
+      },
+      {
+        "tap": "Graphic tee",
+        "wait": 2500,
+        "shot": "04-graphic-upload"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "05-graphic-side"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "05b-graphic-back"
+      },
+      {
+        "drag": {
+          "dx": -220,
+          "y": 260
+        }
+      },
+      {
+        "tap": "Plaid shirt",
+        "wait": 2500,
+        "shot": "06-plaid"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "07-plaid-side"
+      },
+      {
+        "drag": {
+          "dx": -110,
+          "y": 260
+        }
+      },
+      {
+        "tap": "Model tee",
+        "wait": 2500,
+        "shot": "08-model-worn"
+      },
+      {
+        "tap": "Floral midi dress",
+        "wait": 2500,
+        "shot": "09-dress"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "10-dress-side"
+      }
+    ],
+    "layers": [
+      {
+        "go": "/tryon",
+        "wait": 7000
+      },
+      {
+        "tap": "Wool coat",
+        "wait": 2500,
+        "shot": "01-coat-alone"
+      },
+      {
+        "tap": "Washed jeans",
+        "wait": 2500
+      },
+      {
+        "tap": "Striped tee",
+        "wait": 2500,
+        "shot": "02-coat-over-tee"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "03-side"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "04-back"
+      },
+      {
+        "drag": {
+          "dx": -220,
+          "y": 260
+        }
+      },
+      {
+        "tap": "Plaid shirt",
+        "wait": 2500,
+        "shot": "05-coat-over-shirt"
+      },
+      {
+        "tap": "Floral midi dress",
+        "wait": 2500,
+        "shot": "06-coat-over-dress"
+      },
+      {
+        "tap": "Denim jacket",
+        "wait": 2500,
+        "shot": "07-jacket-over-dress"
+      },
+      {
+        "tap": "Graphic tee",
+        "wait": 2500,
+        "shot": "08-jacket-over-tee"
+      },
+      {
+        "drag": {
+          "dx": 110,
+          "y": 260
+        },
+        "shot": "09-jacket-side"
+      }
     ]
-  }
+  },
+  "photoGarments": [
+    {
+      "id": "p-0001",
+      "user_id": "$UID",
+      "source": "catalog",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/striped-tee.svg",
+      "image_path": null,
+      "category": "top",
+      "name": "Striped tee",
+      "color": "navy",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-01T00:00:00Z"
+    },
+    {
+      "id": "p-0002",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": "graphic-tee.svg",
+      "category": "top",
+      "name": "Graphic tee",
+      "color": "black",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-02T00:00:00Z"
+    },
+    {
+      "id": "p-0003",
+      "user_id": "$UID",
+      "source": "catalog",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/plaid-shirt.svg",
+      "image_path": null,
+      "category": "top",
+      "name": "Plaid shirt",
+      "color": "red",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-03T00:00:00Z"
+    },
+    {
+      "id": "p-0004",
+      "user_id": "$UID",
+      "source": "catalog",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/washed-jeans.svg",
+      "image_path": null,
+      "category": "bottom",
+      "name": "Washed jeans",
+      "color": "blue",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-04T00:00:00Z"
+    },
+    {
+      "id": "p-0005",
+      "user_id": "$UID",
+      "source": "catalog",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/floral-dress.svg",
+      "image_path": null,
+      "category": "dress",
+      "name": "Floral midi dress",
+      "color": "green",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-05T00:00:00Z"
+    },
+    {
+      "id": "p-0006",
+      "user_id": "$UID",
+      "source": "catalog",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/camel-coat.svg",
+      "image_path": null,
+      "category": "outerwear",
+      "name": "Wool coat",
+      "color": "brown",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-06T00:00:00Z"
+    },
+    {
+      "id": "p-0007",
+      "user_id": "$UID",
+      "source": "catalog",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/worn-by-model.svg",
+      "image_path": null,
+      "category": "top",
+      "name": "Model tee",
+      "color": "pink",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-07T00:00:00Z"
+    },
+    {
+      "id": "p-0008",
+      "user_id": "$UID",
+      "source": "catalog",
+      "image_url": null,
+      "image_path": null,
+      "category": "outerwear",
+      "name": "Denim jacket",
+      "color": "light blue",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-03-08T00:00:00Z"
+    }
+  ]
 }

@@ -127,5 +127,6 @@ preview/       headless three.js renderer that runs the app's own runtime
   standing pose; they do not swing or fold.
 - **Weights far above MakeHuman's maximum extrapolate.** BMI is clamped at
   roughly 45; the folds are smoothed so it stays a body, but accuracy falls off.
-- **Garment photos are not projected onto the mesh.** Garments are tinted
-  with their resolved colour.
+- **Garment photos are fitted at runtime,** not baked: see
+  `app/src/features/avatar3d/human/garmentPhoto.ts`. It uses each garment's rest
+  positions and arm weights, so a new template needs nothing extra here.

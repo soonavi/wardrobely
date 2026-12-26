@@ -24,6 +24,7 @@ import {
   productToVisual,
   resolveGarmentColor,
   resolveOutfitSlots,
+  flattenOuter,
 } from "../garmentVisual";
 import type { EquipSlot, LayeredOutfitItem } from "../garmentVisual";
 
@@ -118,7 +119,7 @@ function product(overrides: Partial<BrandProductRow> = {}): ProductWithBrand {
 describe("mapCategoryToSlot", () => {
   const CASES: [GarmentCategory, EquipSlot | null][] = [
     ["top", "top"],
-    ["outerwear", "top"],
+    ["outerwear", "outer"],
     ["dress", "top"],
     ["bottom", "bottom"],
     ["shoes", "shoes"],
@@ -166,9 +167,9 @@ describe("mapCategoryToSlot", () => {
     }
   });
 
-  it("sends dress and outerwear to the torso slot, sharing it with top", () => {
+  it("sends dresses to the torso slot, and outerwear to its own slot over it", () => {
     expect(mapCategoryToSlot("dress")).toBe(mapCategoryToSlot("top"));
-    expect(mapCategoryToSlot("outerwear")).toBe(mapCategoryToSlot("top"));
+    expect(mapCategoryToSlot("outerwear")).not.toBe(mapCategoryToSlot("top"));
   });
 });
 
@@ -429,6 +430,19 @@ describe("productToVisual", () => {
 // opening that outfit in try-on actually equipped.
 // ---------------------------------------------------------------------------
 
+describe("flattenOuter", () => {
+  const top: { color: string; long?: boolean } = { color: "#111111" };
+  const outer: typeof top = { color: "#222222" };
+
+  it("shows outerwear on a single-layer figure, unless a dress is under it", () => {
+    expect(flattenOuter({ top, outer })).toEqual({ top: outer });
+    expect(flattenOuter({ outer })).toEqual({ top: outer });
+    expect(flattenOuter({ top })).toEqual({ top });
+    const dress = { ...top, long: true };
+    expect(flattenOuter({ top: dress, outer })).toEqual({ top: dress });
+  });
+});
+
 describe("resolveOutfitSlots", () => {
   function outfitItem(category: GarmentCategory, layer_order: number): LayeredOutfitItem {
     return { layer_order, garment: { category } };
@@ -451,14 +465,23 @@ describe("resolveOutfitSlots", () => {
   });
 
   it("gives the slot to the highest layer and hides the loser", () => {
-    const shirt = outfitItem("top", 0);
-    const jacket = outfitItem("outerwear", 1);
+    const tee = outfitItem("top", 0);
+    const shirt = outfitItem("top", 1);
 
-    expect(resolveOutfitSlots([shirt, jacket]).bySlot.top).toBe(jacket);
-    expect(resolveOutfitSlots([shirt, jacket]).hidden).toEqual([shirt]);
+    expect(resolveOutfitSlots([tee, shirt]).bySlot.top).toBe(shirt);
+    expect(resolveOutfitSlots([tee, shirt]).hidden).toEqual([tee]);
     // Same answer regardless of the order the rows arrive in.
-    expect(resolveOutfitSlots([jacket, shirt]).bySlot.top).toBe(jacket);
-    expect(resolveOutfitSlots([jacket, shirt]).hidden).toEqual([shirt]);
+    expect(resolveOutfitSlots([shirt, tee]).bySlot.top).toBe(shirt);
+    expect(resolveOutfitSlots([shirt, tee]).hidden).toEqual([tee]);
+  });
+
+  it("wears a jacket over a shirt, and over a dress, hiding neither", () => {
+    const jacket = outfitItem("outerwear", 1);
+    for (const under of [outfitItem("top", 0), outfitItem("dress", 0)]) {
+      const { bySlot, hidden } = resolveOutfitSlots([jacket, under]);
+      expect(bySlot).toEqual({ top: under, outer: jacket });
+      expect(hidden).toEqual([]);
+    }
   });
 
   // An accessory used to land in `hidden` for every outfit, which is what the

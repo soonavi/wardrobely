@@ -34,6 +34,8 @@
  */
 import * as THREE from "three";
 
+import type { GarmentRest } from "./garmentPhoto";
+
 export type TargetInfo = {
   /** Change in each body measurement at weight 1.0, in metres / BMI points. */
   metrics: { stature: number; bmi: number; chest: number; waist: number; hip: number };
@@ -71,6 +73,8 @@ type SurfacePart = {
   bary: Float32Array;
   /** Offset from the bound point, in the bound triangle's local frame. */
   local: Float32Array;
+  /** The loader's own positions: the garment on the neutral, unposed body. */
+  rest: THREE.BufferAttribute;
   weld: Int32Array | null;
   /**
    * Keep the offset in world axes instead of rotating it with the triangle.
@@ -197,6 +201,9 @@ export class HumanRig {
   /** Every renderable part by node name. */
   readonly parts = new Map<string, THREE.Mesh>();
   readonly partInfo = new Map<string, PartInfo>();
+
+  /** Worn parts that hang open at the front, so what they cover still shows. */
+  openParts: ReadonlySet<string> = new Set();
 
   private readonly basis0: Float32Array;
   private readonly basis: Float32Array;
@@ -405,9 +412,40 @@ export class HumanRig {
     if (weldAttr) own.deleteAttribute("_weld");
     mesh.geometry = own;
     this.ownedGeometries.add(own);
-    const part: SurfacePart = { mesh, ids, bary, local, weld, worldOffset, stale: true };
+    const part: SurfacePart = { mesh, ids, bary, local, rest: pos, weld, worldOffset, stale: true };
     this.surface.set(name, part);
     return part;
+  }
+
+  /**
+   * A garment as it was cut - neutral body, arms at rest - with how much each
+   * vertex belongs to an arm. Independent of shape and pose, so a photo fitted
+   * to it once stays put while the wearer moves or changes size.
+   */
+  garmentRest(name: string): GarmentRest | null {
+    const part = this.prepareSurfacePart(name);
+    if (!part) return null;
+    const count = part.rest.count;
+    const positions = new Float32Array(count * 3);
+    const arm = new Float32Array(count);
+    const skeleton = (part.mesh as THREE.SkinnedMesh).skeleton;
+    const index = part.mesh.geometry.getAttribute("skinIndex");
+    const weight = part.mesh.geometry.getAttribute("skinWeight");
+    const isArm = (skeleton?.bones ?? []).map((b) => /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(b.name));
+    for (let i = 0; i < count; i++) {
+      positions[i * 3] = part.rest.getX(i);
+      positions[i * 3 + 1] = part.rest.getY(i);
+      positions[i * 3 + 2] = part.rest.getZ(i);
+      if (!index || !weight) continue;
+      for (let k = 0; k < 4; k++) if (isArm[index.getComponent(i, k)]) arm[i] += weight.getComponent(i, k);
+    }
+    const joint = (bone: string): [number, number, number] => {
+      const i = Math.max(this.manifest.joints.indexOf(bone), 0) * 3;
+      return [this.joints0[i], this.joints0[i + 1], this.joints0[i + 2]];
+    };
+    const chain = (s: string) => [joint(`upperarm_${s}`), joint(`lowerarm_${s}`), joint(`hand_${s}`)] as GarmentRest["arms"]["plus"];
+    const left = chain("l"), right = chain("r");
+    return { positions, arm, arms: left[0][0] >= 0 ? { plus: left, minus: right } : { plus: right, minus: left } };
   }
 
   /** Names of every shape target in the asset. */
@@ -608,7 +646,7 @@ export class HumanRig {
     const runs: number[][] = [];
     const keyParts: string[] = [];
     for (const [name, mesh] of this.parts) {
-      if (!mesh.visible) continue;
+      if (!mesh.visible || this.openParts.has(name)) continue;
       const hides = this.partInfo.get(name)?.hides as number[][] | undefined;
       if (hides && hides.length) {
         runs.push(...hides);

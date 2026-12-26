@@ -20,8 +20,8 @@ import { Canvas, useFrame, useThree } from "./r3f";
 import { ContactShadows } from "@react-three/drei/native";
 import * as THREE from "three";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
-import type { EquippedGarments } from "./CharacterAvatar";
 import { HumanAvatar } from "./human/HumanAvatar";
+import type { HumanEquipped } from "./human/humanLook";
 import { getMyAvatar } from "../../lib/api/avatars";
 import { mergeCustomization, type Customization } from "../creator/customization";
 import { listGarments } from "../../lib/api/garments";
@@ -48,6 +48,7 @@ import type { GarmentCategory, GarmentRow } from "../../lib/database.types";
 import { ANCHOR_ZONES } from "../avatar/avatars";
 import { resolveGarmentImageUrls } from "../../lib/garmentImage";
 import {
+  flattenOuter,
   garmentToVisual,
   mapCategoryToSlot,
   productToVisual,
@@ -76,12 +77,11 @@ import { colors, fonts, radius, spacing, type } from "../../lib/theme";
  * What THIS screen adds on top of that base: it loads the user's wardrobe
  * (src/lib/api/garments.ts) alongside their customization, renders a bottom
  * drawer of garments grouped by category, and lets the user tap a garment to
- * "equip" it onto the matching CharacterAvatar slot (top/bottom/shoes/
- * accessory — see garmentVisual.ts's mapCategoryToSlot). Equipping projects
- * the item's actual photo onto the character where one is available —
- * `productToVisual` / `garmentToVisual` carry a `textureUrl`, and
- * CharacterAvatar planar-projects it onto a decal shell over the tinted mesh,
- * falling back to the flat colour tint whenever there's no usable image or the
+ * "equip" it onto the matching avatar slot (top/outer/bottom/shoes/
+ * accessory — see garmentVisual.ts's mapCategoryToSlot). Equipping wraps
+ * the item's actual photo round the character where one is available —
+ * `productToVisual` / `garmentToVisual` carry a `textureUrl`, and HumanAvatar
+ * fits it to the garment's silhouette (see human/garmentPhoto.ts), falling back to the flat colour tint whenever there's no usable image or the
  * download fails. A shopper trying on a catalog item therefore sees that item,
  * not a coloured stand-in. (The accessory slot is colour-only by design — see
  * CharacterAvatar's THE ACCESSORY SLOT.) "Save outfit" writes through
@@ -180,6 +180,7 @@ const CATEGORY_LABELS: Record<GarmentCategory, string> = {
 /** Human labels for the renderable body slots. */
 const SLOT_LABELS: Record<EquipSlot, string> = {
   top: "Top",
+  outer: "Outerwear",
   bottom: "Bottom",
   shoes: "Shoes",
   accessory: "Accessory",
@@ -242,10 +243,12 @@ function equippedName(item: EquippedItem): string | null {
  * image wrapped onto the mesh instead of a flat colour tint) flows through
  * automatically as that module gains it.
  */
-function equippedVisual(item: EquippedItem): ResolvedGarmentVisual {
-  return item.origin === "garment"
-    ? garmentToVisual(item.garment)
-    : productToVisual(item.product);
+function equippedVisual(item: EquippedItem, uploadUrls: Record<string, string> = {}): ResolvedGarmentVisual {
+  if (item.origin === "product") return productToVisual(item.product);
+  const visual = garmentToVisual(item.garment);
+  // A photo the user took lives in a private bucket and needs a signed url,
+  // which garmentToVisual cannot make synchronously.
+  return visual.textureUrl ? visual : { ...visual, textureUrl: uploadUrls[item.garment.id] };
 }
 
 function clamp(value: number, min: number, max: number): number {
@@ -264,7 +267,7 @@ function clamp(value: number, min: number, max: number): number {
  * items down to their `GarmentRow`s, which is what `equipOutfit` wears.
  *
  * `hidden` is not a discard pile — it is the losers of a slot collision (an
- * outfit that layers a shirt under a jacket has two `top` items; only the
+ * outfit that layers a shirt over a tee has two `top` items; only the
  * top-most can dress the torso) plus a dress's displaced bottoms. They are
  * still genuinely part of the user's outfit, and the caller carries them
  * through the next save untouched (see `carriedItems`), because `updateOutfit`
@@ -477,8 +480,8 @@ function SlotChip({
     return (
       <View style={styles.slotChip}>
         <View style={[styles.slotChipSwatch, styles.slotChipSwatchEmpty]} />
-        <Text style={styles.slotChipText} numberOfLines={1}>
-          {label}: empty
+        <Text style={[styles.slotChipText, styles.slotChipTextEmpty]} numberOfLines={1} accessibilityLabel={`${label}: empty`}>
+          {label}
         </Text>
       </View>
     );
@@ -546,6 +549,7 @@ export function CharacterTryOnScreen() {
   const hasLoadedProductsRef = useRef(false);
 
   const [equippedTop, setEquippedTop] = useState<EquippedItem | null>(null);
+  const [equippedOuter, setEquippedOuter] = useState<EquippedItem | null>(null);
   const [equippedBottom, setEquippedBottom] = useState<EquippedItem | null>(null);
   const [equippedShoes, setEquippedShoes] = useState<EquippedItem | null>(null);
   const [equippedAccessory, setEquippedAccessory] = useState<EquippedItem | null>(null);
@@ -553,7 +557,7 @@ export function CharacterTryOnScreen() {
   /**
    * Which slot the Buy bar is currently pointed at.
    *
-   * A full outfit can hold up to three shoppable products, and three stacked
+   * A full outfit can hold several shoppable products, and as many stacked
    * Buy buttons would bury the 3D view the screen exists for. So the bar
    * shows ONE product — the most recently equipped by default — and when
    * more than one slot holds a product it grows a compact row of slot pills
@@ -591,7 +595,7 @@ export function CharacterTryOnScreen() {
    *
    * STILL LOAD-BEARING after accessories got a slot. That closed one of the
    * two reasons an item ends up here (no slot at all), but not the bigger one:
-   * a slot collision. An outfit that layers a shirt under a jacket, or pairs a
+   * a slot collision. An outfit that layers a shirt over a tee, or pairs a
    * dress with bottoms, has more items than the body has places to put them —
    * and those losers are exactly the pieces a user would be most surprised to
    * find deleted by opening their outfit and tapping Update.
@@ -712,11 +716,12 @@ export function CharacterTryOnScreen() {
   const equippedKeys = useMemo(() => {
     const keys = new Set<string>();
     if (equippedTop) keys.add(equippedKey(equippedTop));
+    if (equippedOuter) keys.add(equippedKey(equippedOuter));
     if (equippedBottom) keys.add(equippedKey(equippedBottom));
     if (equippedShoes) keys.add(equippedKey(equippedShoes));
     if (equippedAccessory) keys.add(equippedKey(equippedAccessory));
     return keys;
-  }, [equippedTop, equippedBottom, equippedShoes, equippedAccessory]);
+  }, [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory]);
 
   /*
    * `equippedKeys` mirrored into a ref purely so `equipProduct` below can ask
@@ -731,6 +736,7 @@ export function CharacterTryOnScreen() {
   /** Write one slot directly. Used by equip, by the chips' clear action, and by the outfit save's product -> wardrobe promotion. */
   const setSlot = useCallback((slot: EquipSlot, item: EquippedItem | null) => {
     if (slot === "top") setEquippedTop(item);
+    else if (slot === "outer") setEquippedOuter(item);
     else if (slot === "bottom") setEquippedBottom(item);
     else if (slot === "shoes") setEquippedShoes(item);
     else setEquippedAccessory(item);
@@ -767,6 +773,9 @@ export function CharacterTryOnScreen() {
         if (category === "dress") {
           setEquippedBottom(null);
         }
+      } else if (slot === "outer") {
+        // Worn over whatever is there, dresses included: nothing to displace.
+        setEquippedOuter(next);
       } else if (slot === "bottom") {
         setEquippedBottom(next);
         // Equipping separate bottoms while a dress is worn would double up on
@@ -945,7 +954,7 @@ export function CharacterTryOnScreen() {
   /**
    * Dress the character in a saved outfit and take ownership of editing it.
    *
-   * Writes all three slots absolutely rather than merging into them: reopening
+   * Writes every slot absolutely rather than merging into them: reopening
    * a saved outfit has to show that outfit and nothing else, or whatever was
    * left on the character from the last session would be folded into it by the
    * next save. That also makes this idempotent, which is what lets the effect
@@ -963,6 +972,7 @@ export function CharacterTryOnScreen() {
         garment ? { origin: "garment", garment } : null;
 
       setEquippedTop(wear(bySlot.top));
+      setEquippedOuter(wear(bySlot.outer));
       setEquippedBottom(wear(bySlot.bottom));
       setEquippedShoes(wear(bySlot.shoes));
       setEquippedAccessory(wear(bySlot.accessory));
@@ -1068,15 +1078,38 @@ export function CharacterTryOnScreen() {
     };
   }, [rawOutfitIdParam, router, equipOutfit]);
 
-  const equippedProp: EquippedGarments = useMemo(
+  /*
+   * Signed urls of the worn uploads. `thumbUrls` is re-signed on every focus;
+   * passing the new url straight on would make the avatar drop and re-download
+   * a photo it is already wearing, so a worn garment keeps the url it has.
+   */
+  const [wornUrls, setWornUrls] = useState<Record<string, string>>({});
+  useEffect(() => {
+    setWornUrls((prev) => {
+      const next: Record<string, string> = {};
+      for (const item of [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory]) {
+        if (item?.origin !== "garment") continue;
+        const url = prev[item.garment.id] ?? thumbUrls[item.garment.id];
+        if (url) next[item.garment.id] = url;
+      }
+      const same = Object.keys(next).length === Object.keys(prev).length && Object.keys(next).every((id) => next[id] === prev[id]);
+      return same ? prev : next;
+    });
+  }, [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory, thumbUrls]);
+
+  const equippedProp: HumanEquipped = useMemo(
     () => ({
-      top: equippedTop ? equippedVisual(equippedTop) : undefined,
-      bottom: equippedBottom ? equippedVisual(equippedBottom) : undefined,
-      shoes: equippedShoes ? equippedVisual(equippedShoes) : undefined,
-      accessory: equippedAccessory ? equippedVisual(equippedAccessory) : undefined,
+      top: equippedTop ? equippedVisual(equippedTop, wornUrls) : undefined,
+      outer: equippedOuter ? equippedVisual(equippedOuter, wornUrls) : undefined,
+      bottom: equippedBottom ? equippedVisual(equippedBottom, wornUrls) : undefined,
+      shoes: equippedShoes ? equippedVisual(equippedShoes, wornUrls) : undefined,
+      accessory: equippedAccessory ? equippedVisual(equippedAccessory, wornUrls) : undefined,
     }),
-    [equippedTop, equippedBottom, equippedShoes, equippedAccessory]
+    [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory, wornUrls]
   );
+
+  // The share card is a flat figure with a single torso layer.
+  const shareEquipped = useMemo(() => flattenOuter(equippedProp), [equippedProp]);
 
   // Real height and weight from the profile, when entered, shape the avatar.
   const measurements = useMemo(
@@ -1086,6 +1119,7 @@ export function CharacterTryOnScreen() {
 
   const hasAnyEquipped = !!(
     equippedTop ||
+    equippedOuter ||
     equippedBottom ||
     equippedShoes ||
     equippedAccessory
@@ -1129,11 +1163,12 @@ export function CharacterTryOnScreen() {
       }
     };
     push("top", equippedTop);
+    push("outer", equippedOuter);
     push("bottom", equippedBottom);
     push("shoes", equippedShoes);
     push("accessory", equippedAccessory);
     return entries;
-  }, [equippedTop, equippedBottom, equippedShoes, equippedAccessory]);
+  }, [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory]);
 
   // Falls back to the first product slot when nothing is focused, or when the
   // focused slot no longer holds a product (cleared, or replaced by a
@@ -1187,8 +1222,8 @@ export function CharacterTryOnScreen() {
   // --- Save outfit ---------------------------------------------------------
 
   /**
-   * The worn slots in save order (bottom under top under shoes under
-   * accessory), paired with the `layer_order` an outfit item gets.
+   * The worn slots in save order (bottom under top under outerwear
+   * under shoes under accessory), paired with the `layer_order` an outfit item gets.
    *
    * Order still matters after the 2D collage's retirement: `layer_order` is
    * what `resolveOutfitSlots` reads to decide which item wins a slot when this
@@ -1199,9 +1234,10 @@ export function CharacterTryOnScreen() {
     const entries: { slot: EquipSlot; item: EquippedItem; order: number }[] = [];
     if (equippedBottom) entries.push({ slot: "bottom", item: equippedBottom, order: 0 });
     if (equippedTop) entries.push({ slot: "top", item: equippedTop, order: 1 });
-    if (equippedShoes) entries.push({ slot: "shoes", item: equippedShoes, order: 2 });
+    if (equippedOuter) entries.push({ slot: "outer", item: equippedOuter, order: 2 });
+    if (equippedShoes) entries.push({ slot: "shoes", item: equippedShoes, order: 3 });
     if (equippedAccessory)
-      entries.push({ slot: "accessory", item: equippedAccessory, order: 3 });
+      entries.push({ slot: "accessory", item: equippedAccessory, order: 4 });
     return entries;
   }
 
@@ -1568,6 +1604,7 @@ export function CharacterTryOnScreen() {
 
           <View style={styles.slotRow} pointerEvents="box-none">
             <SlotChip label="Top" item={equippedTop} onClear={() => handleClearSlot("top")} />
+            <SlotChip label={SLOT_LABELS.outer} item={equippedOuter} onClear={() => handleClearSlot("outer")} />
             <SlotChip label="Bottom" item={equippedBottom} onClear={() => handleClearSlot("bottom")} />
             <SlotChip label="Shoes" item={equippedShoes} onClear={() => handleClearSlot("shoes")} />
             <SlotChip
@@ -1622,7 +1659,7 @@ export function CharacterTryOnScreen() {
         <ShareCard
           cardRef={shareCardRef}
           customization={customization}
-          equipped={equippedProp}
+          equipped={shareEquipped}
           outfitName="My fit"
           handle={profile?.display_name ?? undefined}
         />
@@ -2055,8 +2092,8 @@ const styles = StyleSheet.create({
     right: spacing.md,
     bottom: spacing.md,
     flexDirection: "row",
-    // Wraps to two rows of two. Four chips squeezed onto one line left ~4
-    // characters of room each, which is not a garment name — it's noise.
+    // Three to a row. Five chips two to a row stand on the character's feet;
+    // five on one line leave no room for a garment name.
     flexWrap: "wrap",
     gap: spacing.xs,
   },
@@ -2066,16 +2103,16 @@ const styles = StyleSheet.create({
     backgroundColor: colors.surface,
     borderRadius: radius.pill,
     paddingVertical: 6,
-    paddingHorizontal: 10,
-    gap: 6,
-    // basis + grow rather than `flex: 1`, so two chips share a line and a
-    // lone one still spans it.
-    flexBasis: "46%",
+    paddingHorizontal: 8,
+    gap: 5,
+    // basis + grow rather than `flex: 1`, so the last row still fills.
+    flexBasis: "30%",
     flexGrow: 1,
     flexShrink: 1,
     borderWidth: 1,
     borderColor: colors.border,
   },
+  slotChipTextEmpty: { color: colors.muted },
   slotChipFilled: {
     borderColor: colors.accent,
   },
