@@ -490,6 +490,92 @@
         "wait": 1500,
         "shot": "12-card-holder"
       }
+    ],
+    "together": [
+      {
+        "go": "/tryon",
+        "wait": 7000
+      },
+      {
+        "tap": "White tee",
+        "wait": 900
+      },
+      {
+        "tap": "Blue jeans",
+        "wait": 900
+      },
+      {
+        "tap": "Cashmere beanie",
+        "wait": 900
+      },
+      {
+        "tap": "Black sunglasses",
+        "wait": 900
+      },
+      {
+        "tap": "Wool scarf",
+        "wait": 900
+      },
+      {
+        "tap": "Bridle belt",
+        "wait": 900
+      },
+      {
+        "tap": "Canvas tote bag",
+        "wait": 900
+      },
+      {
+        "tap": "Steel watch",
+        "wait": 900
+      },
+      {
+        "wait": 1200,
+        "shot": "01-six-at-once"
+      },
+      {
+        "tap": "Run cap",
+        "wait": 1500,
+        "shot": "02-cap-replaces-beanie"
+      },
+      {
+        "tap": "Card holder",
+        "wait": 1200
+      },
+      {
+        "tap": "Shop",
+        "wait": 1500
+      },
+      {
+        "tap": "Shop crossbody bag",
+        "wait": 1500
+      },
+      {
+        "tap": "Shop bucket hat",
+        "wait": 1500,
+        "shot": "03-two-shop-pieces"
+      },
+      {
+        "tap": "Crossbody bag",
+        "wait": 800,
+        "shot": "04-buy-switched"
+      },
+      {
+        "tap": "Save outfit",
+        "wait": 800
+      },
+      {
+        "fill": "Everything"
+      },
+      {
+        "tap": "Save",
+        "wait": 2500,
+        "shot": "05-saved"
+      },
+      {
+        "go": "/tryon?outfitId=mock-outfits-1",
+        "wait": 8000,
+        "shot": "06-reopened"
+      }
     ]
   },
   "photoGarments": [
@@ -802,6 +888,76 @@
       "tags": [],
       "template_id": null,
       "created_at": "2026-04-14T00:00:00Z"
+    }
+  ],
+  "shopProducts": [
+    {
+      "id": "bp-1",
+      "brand_id": "b-1",
+      "external_id": "NF-1",
+      "name": "Shop bucket hat",
+      "description": null,
+      "category": "accessory",
+      "color": "olive",
+      "price_cents": 3500,
+      "sale_price_cents": null,
+      "currency": "USD",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/p.png",
+      "extra_image_urls": [],
+      "tryon_image_url": null,
+      "template_id": null,
+      "product_url": "https://example.com/p",
+      "commission_rate_bps": null,
+      "tags": [],
+      "sizes": [],
+      "is_active": true,
+      "created_at": "2026-04-01T00:00:00Z",
+      "brand": {
+        "id": "b-1",
+        "name": "Northfold",
+        "slug": "northfold",
+        "status": "active",
+        "commission_rate_bps": 800,
+        "affiliate_url_template": null,
+        "website_url": "https://example.com",
+        "logo_url": null,
+        "description": null,
+        "created_at": "2026-04-01T00:00:00Z"
+      }
+    },
+    {
+      "id": "bp-2",
+      "brand_id": "b-1",
+      "external_id": "NF-2",
+      "name": "Shop crossbody bag",
+      "description": null,
+      "category": "accessory",
+      "color": "tan",
+      "price_cents": 8900,
+      "sale_price_cents": null,
+      "currency": "USD",
+      "image_url": "https://selvtest.supabase.co/storage/v1/object/public/p.png",
+      "extra_image_urls": [],
+      "tryon_image_url": null,
+      "template_id": null,
+      "product_url": "https://example.com/p",
+      "commission_rate_bps": null,
+      "tags": [],
+      "sizes": [],
+      "is_active": true,
+      "created_at": "2026-04-02T00:00:00Z",
+      "brand": {
+        "id": "b-1",
+        "name": "Northfold",
+        "slug": "northfold",
+        "status": "active",
+        "commission_rate_bps": 800,
+        "affiliate_url_template": null,
+        "website_url": "https://example.com",
+        "logo_url": null,
+        "description": null,
+        "created_at": "2026-04-01T00:00:00Z"
+      }
     }
   ]
 }

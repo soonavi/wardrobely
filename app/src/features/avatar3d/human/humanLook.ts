@@ -19,8 +19,8 @@ import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type EyeShapeId, type FaceSha
 
 export type BodyMeasurements = { heightCm?: number | null; weightKg?: number | null };
 
-/** The outerwear slot the mesh avatar adds on top of the four legacy slots. */
-export type HumanEquipped = EquippedGarments & { outer?: GarmentVisual };
+/** What the mesh avatar can wear beyond the legacy slots: outerwear, and several accessories. */
+export type HumanEquipped = Omit<EquippedGarments, "accessory"> & { outer?: GarmentVisual; accessories?: GarmentVisual[] };
 
 export type WornGarment = { part: string; template: GarmentTemplateId; color: string; slot: string; photoUrl?: string; open?: boolean };
 
@@ -119,7 +119,7 @@ export function buildHumanLook(
   add("top", equipped?.top);
   add("outer", equipped?.outer);
   add("shoes", equipped?.shoes);
-  add("accessory", equipped?.accessory);
+  for (const accessory of equipped?.accessories ?? []) add("accessory", accessory);
   // One pair of frames per face.
   if (garments.some((g) => g.template === "sunglasses")) {
     const own = worn.indexOf("Acc_glasses");

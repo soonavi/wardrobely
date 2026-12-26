@@ -289,7 +289,7 @@ describe("HumanRig on the real asset", () => {
     const afro = { ...DEFAULT_CUSTOMIZATION, hairStyle: "afro" as const };
     applyHumanLook(rig, buildHumanLook(afro));
     const loose = Float32Array.from(positions(rig, "Hair_afro"));
-    applyHumanLook(rig, buildHumanLook(afro, { accessory: { color: "#123", name: "Beanie", category: "accessory" } }));
+    applyHumanLook(rig, buildHumanLook(afro, { accessories: [{ color: "#123", name: "Beanie", category: "accessory" }] }));
     expect(bounds(positions(rig, "Hair_afro")).max[1]).toBeLessThan(bounds(positions(rig, "G_beanie")).max[1]);
     expect(bounds(loose).max[1]).toBeGreaterThan(bounds(positions(rig, "G_beanie")).max[1]);
     applyHumanLook(rig, buildHumanLook(afro));
@@ -300,14 +300,29 @@ describe("HumanRig on the real asset", () => {
     const rig = await makeRig();
     const belt = { color: "#321", name: "Belt", category: "accessory" as const };
     const front = (part: string) => bounds(positions(rig, part)).max[2];
-    applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION, { accessory: belt }));
+    applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION, { accessories: [belt] }));
     const bare = front("G_belt");
     const hoodie = { color: "#fff", name: "Hoodie", category: "top" as const };
-    const look = buildHumanLook(DEFAULT_CUSTOMIZATION, { top: hoodie, accessory: belt });
+    const look = buildHumanLook(DEFAULT_CUSTOMIZATION, { top: hoodie, accessories: [belt] });
     applyHumanLook(rig, look);
     const over = Float32Array.from(positions(rig, "G_belt"));
     expect(front("G_belt")).toBeGreaterThan(bare + 0.005);
     applyHumanLook(rig, look);
     expect(positions(rig, "G_belt")).toEqual(over);
+  });
+
+  it("lays a bag's strap over a scarf, leaving the scarf where it was", async () => {
+    const rig = await makeRig();
+    const scarf = { color: "#a33", name: "Scarf", category: "accessory" as const };
+    const bag = { color: "#321", name: "Crossbody", category: "accessory" as const };
+    const wear = (...accessories: (typeof bag)[]) => applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION, { accessories }));
+    wear(bag);
+    const alone = Float32Array.from(positions(rig, "G_crossbody"));
+    wear(scarf);
+    const under = Float32Array.from(positions(rig, "G_scarf"));
+    wear(bag, scarf);
+    const over = positions(rig, "G_crossbody");
+    expect(Math.max(...alone.map((v, i) => (i % 3 === 2 ? over[i] - v : 0)))).toBeGreaterThan(0.005);
+    expect(positions(rig, "G_scarf")).toEqual(under);
   });
 });

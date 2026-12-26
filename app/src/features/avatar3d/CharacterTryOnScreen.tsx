@@ -47,7 +47,7 @@ import { useAuthStore } from "../../lib/stores/useAuthStore";
 import type { GarmentCategory, GarmentRow } from "../../lib/database.types";
 import { ANCHOR_ZONES } from "../avatar/avatars";
 import { resolveGarmentImageUrls } from "../../lib/garmentImage";
-import { pickGarmentTemplate } from "./human/garmentTemplates";
+import { pickGarmentTemplate, TEMPLATE_INFO } from "./human/garmentTemplates";
 import {
   flattenOuter,
   garmentToVisual,
@@ -55,6 +55,8 @@ import {
   productToVisual,
   resolveGarmentColor,
   resolveOutfitSlots,
+  wearAccessory,
+  type BodySlot,
   type EquipSlot,
   type ResolvedGarmentVisual,
 } from "./garmentVisual";
@@ -187,6 +189,12 @@ const SLOT_LABELS: Record<EquipSlot, string> = {
   accessory: "Accessory",
 };
 
+/** "Beanie" rather than "Accessory", when several can be worn at once. */
+function wornLabel(slot: EquipSlot, name: string | null): string {
+  const template = slot === "accessory" ? pickGarmentTemplate({ category: "accessory", name }) : null;
+  return template ? TEMPLATE_INFO[template].label : SLOT_LABELS[slot];
+}
+
 /** How many shoppable products the drawer's Shop source pulls in one go. */
 const SHOP_DRAWER_LIMIT = 30;
 
@@ -260,6 +268,7 @@ function clamp(value: number, min: number, max: number): number {
 
 /**
  * What a saved outfit becomes on a 3D character: one garment per body slot,
+ * any accessories that go together,
  * plus everything that can't be shown.
  *
  * The slot rules themselves live in garmentVisual.ts's `resolveOutfitSlots`,
@@ -276,18 +285,19 @@ function clamp(value: number, min: number, max: number): number {
  * an outfit in 3D and re-saving it quietly deleted pieces of it.
  */
 function splitOutfitForSlots(outfit: OutfitWithItems): {
-  bySlot: Partial<Record<EquipSlot, GarmentRow>>;
+  bySlot: Partial<Record<BodySlot, GarmentRow>>;
+  accessories: GarmentRow[];
   hidden: OutfitItemWithGarment[];
 } {
-  const { bySlot: chosen, hidden } = resolveOutfitSlots(outfit.items);
+  const { bySlot: chosen, accessories, hidden } = resolveOutfitSlots(outfit.items);
 
-  const bySlot: Partial<Record<EquipSlot, GarmentRow>> = {};
-  (Object.keys(chosen) as EquipSlot[]).forEach((slot) => {
+  const bySlot: Partial<Record<BodySlot, GarmentRow>> = {};
+  (Object.keys(chosen) as BodySlot[]).forEach((slot) => {
     const item = chosen[slot];
     if (item) bySlot[slot] = item.garment;
   });
 
-  return { bySlot, hidden };
+  return { bySlot, accessories: accessories.map((item) => item.garment), hidden };
 }
 
 /**
@@ -471,9 +481,12 @@ function useMyCustomization() {
 function SlotChip({
   label,
   item,
+  stacked = false,
   onClear,
 }: {
   label: string;
+  /** One under another rather than side by side. */
+  stacked?: boolean;
   item: EquippedItem | null;
   onClear: () => void;
 }) {
@@ -496,7 +509,7 @@ function SlotChip({
   const drawn = pickGarmentTemplate({ category: visual.category, name: visual.name }) !== null;
   return (
     <Pressable
-      style={[styles.slotChip, styles.slotChipFilled]}
+      style={[styles.slotChip, styles.slotChipFilled, stacked && styles.slotChipStacked]}
       onPress={onClear}
       accessibilityRole="button"
       accessibilityLabel={`Remove ${name} from ${label}${drawn ? "" : ". Not shown on your character"}`}
@@ -558,19 +571,19 @@ export function CharacterTryOnScreen() {
   const [equippedOuter, setEquippedOuter] = useState<EquippedItem | null>(null);
   const [equippedBottom, setEquippedBottom] = useState<EquippedItem | null>(null);
   const [equippedShoes, setEquippedShoes] = useState<EquippedItem | null>(null);
-  const [equippedAccessory, setEquippedAccessory] = useState<EquippedItem | null>(null);
+  const [equippedAccessories, setEquippedAccessories] = useState<EquippedItem[]>([]);
 
   /**
-   * Which slot the Buy bar is currently pointed at.
+   * Which worn item (by `equippedKey`) the Buy bar is currently pointed at.
    *
    * A full outfit can hold several shoppable products, and as many stacked
    * Buy buttons would bury the 3D view the screen exists for. So the bar
    * shows ONE product — the most recently equipped by default — and when
    * more than one slot holds a product it grows a compact row of slot pills
    * to switch between them. `null` means "follow the most recent", which is
-   * also what the bar falls back to when the focused slot is cleared.
+   * also what the bar falls back to when the focused item comes off.
    */
-  const [buyFocusSlot, setBuyFocusSlot] = useState<EquipSlot | null>(null);
+  const [buyFocusKey, setBuyFocusKey] = useState<string | null>(null);
   const [buying, setBuying] = useState(false);
 
   const [saveModalVisible, setSaveModalVisible] = useState(false);
@@ -719,15 +732,18 @@ export function CharacterTryOnScreen() {
 
   // --- Equip / unequip ---------------------------------------------------
 
-  const equippedKeys = useMemo(() => {
-    const keys = new Set<string>();
-    if (equippedTop) keys.add(equippedKey(equippedTop));
-    if (equippedOuter) keys.add(equippedKey(equippedOuter));
-    if (equippedBottom) keys.add(equippedKey(equippedBottom));
-    if (equippedShoes) keys.add(equippedKey(equippedShoes));
-    if (equippedAccessory) keys.add(equippedKey(equippedAccessory));
-    return keys;
-  }, [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory]);
+  /** Everything worn, with the slot it is in. */
+  const wornItems = useMemo(() => {
+    const entries: { slot: EquipSlot; item: EquippedItem }[] = [];
+    if (equippedTop) entries.push({ slot: "top", item: equippedTop });
+    if (equippedOuter) entries.push({ slot: "outer", item: equippedOuter });
+    if (equippedBottom) entries.push({ slot: "bottom", item: equippedBottom });
+    if (equippedShoes) entries.push({ slot: "shoes", item: equippedShoes });
+    for (const item of equippedAccessories) entries.push({ slot: "accessory", item });
+    return entries;
+  }, [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessories]);
+
+  const equippedKeys = useMemo(() => new Set(wornItems.map(({ item }) => equippedKey(item))), [wornItems]);
 
   /*
    * `equippedKeys` mirrored into a ref purely so `equipProduct` below can ask
@@ -739,13 +755,19 @@ export function CharacterTryOnScreen() {
     equippedKeysRef.current = equippedKeys;
   }, [equippedKeys]);
 
-  /** Write one slot directly. Used by equip, by the chips' clear action, and by the outfit save's product -> wardrobe promotion. */
-  const setSlot = useCallback((slot: EquipSlot, item: EquippedItem | null) => {
-    if (slot === "top") setEquippedTop(item);
-    else if (slot === "outer") setEquippedOuter(item);
-    else if (slot === "bottom") setEquippedBottom(item);
-    else if (slot === "shoes") setEquippedShoes(item);
-    else setEquippedAccessory(item);
+  /**
+   * Replace one worn item, or take it off with `null`. Used by the chips' clear
+   * action and by the outfit save's product -> wardrobe promotion.
+   */
+  const replaceWorn = useCallback((slot: EquipSlot, worn: EquippedItem, next: EquippedItem | null) => {
+    if (slot === "top") setEquippedTop(next);
+    else if (slot === "outer") setEquippedOuter(next);
+    else if (slot === "bottom") setEquippedBottom(next);
+    else if (slot === "shoes") setEquippedShoes(next);
+    else {
+      const key = equippedKey(worn);
+      setEquippedAccessories((prev) => prev.flatMap((item) => (equippedKey(item) !== key ? [item] : next ? [next] : [])));
+    }
   }, []);
 
   /**
@@ -792,11 +814,12 @@ export function CharacterTryOnScreen() {
       } else if (slot === "shoes") {
         setEquippedShoes(next);
       } else {
-        // The neckline slot has no exclusion rules to enforce: it doesn't
-        // overlap any garment mesh, and it is deliberately independent of the
-        // character's own creator-chosen glasses/earrings (see
-        // CharacterAvatar's THE ACCESSORY SLOT for why those coexist).
-        setEquippedAccessory(next);
+        // Accessories only push out whatever is already in their place.
+        setEquippedAccessories((prev) => {
+          const others = prev.filter((worn) => equippedKey(worn) !== key);
+          if (mode === "toggle" && others.length < prev.length) return others;
+          return wearAccessory(others, item, equippedName);
+        });
       }
 
       return slot;
@@ -828,7 +851,7 @@ export function CharacterTryOnScreen() {
       }
 
       if (nowEquipped) {
-        setBuyFocusSlot(slot);
+        setBuyFocusKey(productKey(product));
       }
       return true;
     },
@@ -838,8 +861,7 @@ export function CharacterTryOnScreen() {
   /**
    * Explain an item the character can't wear.
    *
-   * Unreachable for every category that exists today — accessories were the
-   * last hold-out and now have a neckline slot of their own. It stays as the
+   * Unreachable for every category that exists today. It stays as the
    * honest answer for a `garment_category` added to the DB enum before it is
    * modelled on the character: saying so is strictly better than a tap that
    * appears to do nothing. Stable (no reactive deps), so the deep-link effect
@@ -858,10 +880,6 @@ export function CharacterTryOnScreen() {
       promptSlotUnsupported();
       return;
     }
-    // A wardrobe garment landing in a slot that was showing a product retires
-    // that product's Buy bar; clearing the focus lets the bar fall back to
-    // whichever other slot (if any) still holds one.
-    setBuyFocusSlot((prev) => (prev === slot ? null : prev));
   }
 
   function handleEquipProduct(product: ProductWithBrand) {
@@ -870,9 +888,8 @@ export function CharacterTryOnScreen() {
     }
   }
 
-  function handleClearSlot(slot: EquipSlot) {
-    setSlot(slot, null);
-    setBuyFocusSlot((prev) => (prev === slot ? null : prev));
+  function handleTakeOff(slot: EquipSlot, item: EquippedItem | null) {
+    if (item) replaceWorn(slot, item, null);
   }
 
   /**
@@ -973,7 +990,7 @@ export function CharacterTryOnScreen() {
    */
   const equipOutfit = useCallback(
     (outfit: OutfitWithItems): OutfitItemWithGarment[] => {
-      const { bySlot, hidden } = splitOutfitForSlots(outfit);
+      const { bySlot, accessories, hidden } = splitOutfitForSlots(outfit);
       const wear = (garment: GarmentRow | undefined): EquippedItem | null =>
         garment ? { origin: "garment", garment } : null;
 
@@ -981,12 +998,12 @@ export function CharacterTryOnScreen() {
       setEquippedOuter(wear(bySlot.outer));
       setEquippedBottom(wear(bySlot.bottom));
       setEquippedShoes(wear(bySlot.shoes));
-      setEquippedAccessory(wear(bySlot.accessory));
+      setEquippedAccessories(accessories.map((garment) => ({ origin: "garment", garment })));
 
       // Everything in a saved outfit is a wardrobe garment by construction
       // (`outfit_items.garment_id` is a NOT NULL FK), so no slot can still
       // hold a catalog product and the Buy bar has nothing left to point at.
-      setBuyFocusSlot(null);
+      setBuyFocusKey(null);
 
       setEditingOutfitId(outfit.id);
       setEditingOutfitName(outfit.name);
@@ -1060,8 +1077,7 @@ export function CharacterTryOnScreen() {
              * re-save.
              *
              * Every remaining reason to be here is a slot collision (two tops
-             * layered; bottoms under a dress), so the copy names that rather
-             * than the old "accessories have no 3D slot" — they do now.
+             * layered, two hats, bottoms under a dress), so the copy names that.
              */
             const plural = hidden.length === 1 ? "it" : "them";
             Alert.alert(
@@ -1093,15 +1109,15 @@ export function CharacterTryOnScreen() {
   useEffect(() => {
     setWornUrls((prev) => {
       const next: Record<string, string> = {};
-      for (const item of [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory]) {
-        if (item?.origin !== "garment") continue;
+      for (const { item } of wornItems) {
+        if (item.origin !== "garment") continue;
         const url = prev[item.garment.id] ?? thumbUrls[item.garment.id];
         if (url) next[item.garment.id] = url;
       }
       const same = Object.keys(next).length === Object.keys(prev).length && Object.keys(next).every((id) => next[id] === prev[id]);
       return same ? prev : next;
     });
-  }, [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory, thumbUrls]);
+  }, [wornItems, thumbUrls]);
 
   const equippedProp: HumanEquipped = useMemo(
     () => ({
@@ -1109,9 +1125,9 @@ export function CharacterTryOnScreen() {
       outer: equippedOuter ? equippedVisual(equippedOuter, wornUrls) : undefined,
       bottom: equippedBottom ? equippedVisual(equippedBottom, wornUrls) : undefined,
       shoes: equippedShoes ? equippedVisual(equippedShoes, wornUrls) : undefined,
-      accessory: equippedAccessory ? equippedVisual(equippedAccessory, wornUrls) : undefined,
+      accessories: equippedAccessories.map((item) => equippedVisual(item, wornUrls)),
     }),
-    [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory, wornUrls]
+    [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessories, wornUrls]
   );
 
   // The share card is a flat figure with a single torso layer.
@@ -1123,13 +1139,7 @@ export function CharacterTryOnScreen() {
     [profile?.height_cm, profile?.weight_kg]
   );
 
-  const hasAnyEquipped = !!(
-    equippedTop ||
-    equippedOuter ||
-    equippedBottom ||
-    equippedShoes ||
-    equippedAccessory
-  );
+  const hasAnyEquipped = wornItems.length > 0;
 
   const grouped = useMemo(() => {
     const map = new Map<GarmentCategory, GarmentRow[]>();
@@ -1160,30 +1170,21 @@ export function CharacterTryOnScreen() {
 
   // --- Buy ----------------------------------------------------------------
 
-  /** Every slot currently holding something the user doesn't own yet, in render order. */
-  const productSlots = useMemo(() => {
-    const entries: { slot: EquipSlot; product: ProductWithBrand }[] = [];
-    const push = (slot: EquipSlot, item: EquippedItem | null) => {
-      if (item && item.origin === "product") {
-        entries.push({ slot, product: item.product });
-      }
-    };
-    push("top", equippedTop);
-    push("outer", equippedOuter);
-    push("bottom", equippedBottom);
-    push("shoes", equippedShoes);
-    push("accessory", equippedAccessory);
-    return entries;
-  }, [equippedTop, equippedOuter, equippedBottom, equippedShoes, equippedAccessory]);
+  /** Everything worn that the user doesn't own yet, in render order. */
+  const wornProducts = useMemo(
+    () =>
+      wornItems.flatMap(({ slot, item }) =>
+        item.origin === "product" ? [{ slot, key: equippedKey(item), product: item.product }] : []
+      ),
+    [wornItems]
+  );
 
-  // Falls back to the first product slot when nothing is focused, or when the
-  // focused slot no longer holds a product (cleared, or replaced by a
-  // wardrobe garment) — so the bar never points at a stale item. Annotated
-  // explicitly because `productSlots[0]` is `undefined` on an empty array
-  // without `noUncheckedIndexedAccess`, and the `null` is what the JSX guard
-  // below actually tests.
-  const buyTarget: { slot: EquipSlot; product: ProductWithBrand } | null =
-    productSlots.find((entry) => entry.slot === buyFocusSlot) ?? productSlots[0] ?? null;
+  // Falls back to the first product when nothing is focused, or when the
+  // focused one came off or was swapped for a wardrobe garment — so the bar
+  // never points at a stale item. Annotated explicitly because `[0]` is
+  // `undefined` on an empty array without `noUncheckedIndexedAccess`.
+  const buyTarget: (typeof wornProducts)[number] | null =
+    wornProducts.find((entry) => entry.key === buyFocusKey) ?? wornProducts[0] ?? null;
 
   /**
    * Hand the user off to the brand's product page through a tracked link.
@@ -1233,8 +1234,8 @@ export function CharacterTryOnScreen() {
    *
    * Order still matters after the 2D collage's retirement: `layer_order` is
    * what `resolveOutfitSlots` reads to decide which item wins a slot when this
-   * outfit is reopened. Accessories go last so that, in an outfit somehow
-   * holding two of them, the one saved here is the one worn.
+   * outfit is reopened. Accessories go last, in the order they were
+   * put on.
    */
   function wornSlotEntries(): { slot: EquipSlot; item: EquippedItem; order: number }[] {
     const entries: { slot: EquipSlot; item: EquippedItem; order: number }[] = [];
@@ -1242,8 +1243,7 @@ export function CharacterTryOnScreen() {
     if (equippedTop) entries.push({ slot: "top", item: equippedTop, order: 1 });
     if (equippedOuter) entries.push({ slot: "outer", item: equippedOuter, order: 2 });
     if (equippedShoes) entries.push({ slot: "shoes", item: equippedShoes, order: 3 });
-    if (equippedAccessory)
-      entries.push({ slot: "accessory", item: equippedAccessory, order: 4 });
+    equippedAccessories.forEach((item, i) => entries.push({ slot: "accessory", item, order: 4 + i }));
     return entries;
   }
 
@@ -1327,7 +1327,7 @@ export function CharacterTryOnScreen() {
      * exactly why this always asks first and never copies silently.
      */
     const items: CreateOutfitItemInput[] = [];
-    const productEntries: { slot: EquipSlot; product: ProductWithBrand; order: number }[] = [];
+    const productEntries: { slot: EquipSlot; item: EquippedItem; product: ProductWithBrand; order: number }[] = [];
 
     // One pass rather than two `filter`s, so each branch narrows the union
     // naturally instead of needing a cast back out of it.
@@ -1337,6 +1337,7 @@ export function CharacterTryOnScreen() {
       } else {
         productEntries.push({
           slot: entry.slot,
+          item: entry.item,
           product: entry.item.product,
           order: entry.order,
         });
@@ -1362,7 +1363,7 @@ export function CharacterTryOnScreen() {
 
       const blocked: string[] = [];
 
-      for (const { slot, product, order } of productEntries) {
+      for (const { slot, item, product, order } of productEntries) {
         const { data: garment, error: wardrobeError } = await saveProductToWardrobe(
           userId,
           product
@@ -1380,8 +1381,7 @@ export function CharacterTryOnScreen() {
         // The slot now holds something the user owns — swap it in place so
         // the chips, the Buy bar and the 3D visual all agree with what was
         // just persisted.
-        setSlot(slot, { origin: "garment", garment });
-        setBuyFocusSlot((prev) => (prev === slot ? null : prev));
+        replaceWorn(slot, item, { origin: "garment", garment });
         items.push(toOutfitItem(garment, order));
       }
 
@@ -1609,15 +1609,30 @@ export function CharacterTryOnScreen() {
           </View>
 
           <View style={styles.slotRow} pointerEvents="box-none">
-            <SlotChip label="Top" item={equippedTop} onClear={() => handleClearSlot("top")} />
-            <SlotChip label={SLOT_LABELS.outer} item={equippedOuter} onClear={() => handleClearSlot("outer")} />
-            <SlotChip label="Bottom" item={equippedBottom} onClear={() => handleClearSlot("bottom")} />
-            <SlotChip label="Shoes" item={equippedShoes} onClear={() => handleClearSlot("shoes")} />
-            <SlotChip
-              label={SLOT_LABELS.accessory}
-              item={equippedAccessory}
-              onClear={() => handleClearSlot("accessory")}
-            />
+            <SlotChip label="Top" item={equippedTop} onClear={() => handleTakeOff("top", equippedTop)} />
+            <SlotChip label={SLOT_LABELS.outer} item={equippedOuter} onClear={() => handleTakeOff("outer", equippedOuter)} />
+            <SlotChip label="Bottom" item={equippedBottom} onClear={() => handleTakeOff("bottom", equippedBottom)} />
+            <SlotChip label="Shoes" item={equippedShoes} onClear={() => handleTakeOff("shoes", equippedShoes)} />
+          </View>
+
+          {/* Beside the character: there can be several, and a third row at
+              the bottom would stand on their feet. */}
+          <View style={[styles.accessoryColumn, { top: insets.top + spacing.sm + 84 }]} pointerEvents="box-none">
+            <ScrollView
+              style={styles.accessoryScroll}
+              contentContainerStyle={styles.accessoryList}
+              showsVerticalScrollIndicator={false}
+            >
+              {equippedAccessories.map((item) => (
+                <SlotChip
+                  key={equippedKey(item)}
+                  label={SLOT_LABELS.accessory}
+                  item={item}
+                  stacked
+                  onClear={() => handleTakeOff("accessory", item)}
+                />
+              ))}
+            </ScrollView>
           </View>
 
           <Pressable
@@ -1676,23 +1691,24 @@ export function CharacterTryOnScreen() {
           a slot holds a catalog product; wardrobe items aren't for sale. */}
       {buyTarget && (
         <View style={styles.buyBar}>
-          {productSlots.length > 1 && (
+          {wornProducts.length > 1 && (
             <View style={styles.buySwitchRow}>
-              {productSlots.map(({ slot }) => {
-                const active = slot === buyTarget.slot;
+              {wornProducts.map(({ slot, key, product }) => {
+                const active = key === buyTarget.key;
+                const label = wornLabel(slot, product.name);
                 return (
                   <Pressable
-                    key={slot}
+                    key={key}
                     style={[styles.buySwitch, active && styles.buySwitchActive]}
-                    onPress={() => setBuyFocusSlot(slot)}
+                    onPress={() => setBuyFocusKey(key)}
                     accessibilityRole="button"
                     accessibilityState={{ selected: active }}
-                    accessibilityLabel={`Show the ${SLOT_LABELS[slot].toLowerCase()} you're wearing`}
+                    accessibilityLabel={`Show the ${label.toLowerCase()} you're wearing`}
                   >
                     <Text
                       style={[styles.buySwitchText, active && styles.buySwitchTextActive]}
                     >
-                      {SLOT_LABELS[slot]}
+                      {label}
                     </Text>
                   </Pressable>
                 );
@@ -2098,9 +2114,24 @@ const styles = StyleSheet.create({
     right: spacing.md,
     bottom: spacing.md,
     flexDirection: "row",
-    // Three to a row. Five chips two to a row stand on the character's feet;
-    // five on one line leave no room for a garment name.
+    // Two to a row: four on one line leave no room for a garment name.
     flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  accessoryColumn: {
+    position: "absolute",
+    left: spacing.md,
+    // Short of the character, who stands in the middle.
+    width: "34%",
+    // Clear of the two rows of clothing chips.
+    bottom: spacing.md + 76,
+  },
+  // As tall as its chips, so the rest of the column still rotates the character.
+  accessoryScroll: {
+    flexGrow: 0,
+  },
+  accessoryList: {
+    alignItems: "flex-start",
     gap: spacing.xs,
   },
   slotChip: {
@@ -2112,13 +2143,18 @@ const styles = StyleSheet.create({
     paddingHorizontal: 8,
     gap: 5,
     // basis + grow rather than `flex: 1`, so the last row still fills.
-    flexBasis: "30%",
+    flexBasis: "40%",
     flexGrow: 1,
     flexShrink: 1,
     borderWidth: 1,
     borderColor: colors.border,
   },
   slotChipTextEmpty: { color: colors.muted },
+  slotChipStacked: {
+    flexBasis: "auto",
+    flexGrow: 0,
+    maxWidth: "100%",
+  },
   slotChipFilled: {
     borderColor: colors.accent,
   },

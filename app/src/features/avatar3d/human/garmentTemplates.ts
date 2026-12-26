@@ -64,6 +64,25 @@ export function isGarmentTemplate(value: unknown): value is GarmentTemplateId {
   return typeof value === "string" && (GARMENT_TEMPLATES as readonly string[]).includes(value);
 }
 
+/** Where on the body an accessory goes. One thing fits in each place at a time. */
+export type AccessoryPlace = "head" | "eyes" | "neck" | "chest" | "waist" | "wrist" | "bag";
+
+const ACCESSORY_PLACES: Partial<Record<GarmentTemplateId, AccessoryPlace>> = {
+  beanie: "head", cap: "head", hat: "head",
+  sunglasses: "eyes",
+  scarf: "neck",
+  necklace: "chest",
+  belt: "waist",
+  watch: "wrist",
+  tote: "bag", crossbody: "bag", backpack: "bag",
+};
+
+/** Null when the avatar has no shape for it, and so nothing it could collide with. */
+export function accessoryPlace(name: string | null | undefined): AccessoryPlace | null {
+  const template = pickGarmentTemplate({ category: "accessory", name });
+  return template ? ACCESSORY_PLACES[template] ?? null : null;
+}
+
 /** Name of the mesh in the avatar asset for a template. */
 export function templatePartName(id: GarmentTemplateId): string {
   return `G_${id}`;
