@@ -26,7 +26,7 @@ import type { GarmentCategory, GarmentRow } from "../../lib/database.types";
 import type { ProductWithBrand } from "../../lib/api/shop";
 
 /** The body slots CharacterAvatar can actually render a garment onto. */
-export type EquipSlot = "top" | "bottom" | "shoes" | "accessory";
+export type EquipSlot = "top" | "outer" | "bottom" | "shoes" | "accessory";
 
 /**
  * Category -> renderable slot. `top`/`outerwear` both dress the torso+arms
@@ -46,9 +46,10 @@ export type EquipSlot = "top" | "bottom" | "shoes" | "accessory";
 export function mapCategoryToSlot(category: GarmentCategory): EquipSlot | null {
   switch (category) {
     case "top":
-    case "outerwear":
     case "dress":
       return "top";
+    case "outerwear":
+      return "outer";
     case "bottom":
       return "bottom";
     case "shoes":
@@ -84,8 +85,9 @@ export interface LayeredOutfitItem {
  *
  * Two things fall out of the list, and both are still genuinely part of the
  * user's outfit — hence `hidden` rather than a discard pile:
- *   * **slot collisions.** An outfit that layers a shirt under a jacket has
- *     two `top` items; only the top-most layer can dress the torso. This is
+ *   * **slot collisions.** An outfit that layers a shirt over a tee has two
+ *     `top` items; only the top-most layer can dress the torso. (A jacket is
+ *     not a collision: outerwear has its own slot, over the top.) This is
  *     the same "keep the top-most layer" tie-break `createOutfit` already
  *     applies when writing outfit_items.
  *   * **unrenderable categories.** None today, but `mapCategoryToSlot` can
@@ -352,4 +354,16 @@ export function productToVisual(product: ProductWithBrand): ResolvedGarmentVisua
       usableTextureUrl(product.tryon_image_url) ??
       usableTextureUrl(product.image_url),
   };
+}
+
+/**
+ * For figures with one torso layer (the flat share card, the fallback
+ * character): outerwear covers the top, except a dress, whose length says more
+ * about the outfit than the jacket over it.
+ */
+export function flattenOuter<V extends { long?: boolean }, T extends { top?: V; outer?: V }>(
+  equipped: T
+): Omit<T, "outer"> {
+  const { outer, ...rest } = equipped;
+  return outer && !rest.top?.long ? { ...rest, top: outer } : rest;
 }

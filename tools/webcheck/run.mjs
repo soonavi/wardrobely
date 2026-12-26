@@ -26,7 +26,7 @@ const args = Object.fromEntries(
   }, []),
 );
 if (!args.dist || !args.out) {
-  console.error('usage: run.mjs --dist <expo web export dir> --out <screenshot dir> [--scenario returning|new-user] [--only name,name]');
+  console.error('usage: run.mjs --dist <expo web export dir> --out <screenshot dir> [--scenario returning|new-user|photos|layers] [--only name,name]');
   process.exit(2);
 }
 const DIST = path.resolve(args.dist);
@@ -55,6 +55,7 @@ if (SCENARIO === 'new-user') {
   tables.garments = [];
   tables.outfits = [];
 }
+if (SCENARIO === 'photos' || SCENARIO === 'layers') tables.garments = fixtures.photoGarments;
 for (const rows of Object.values(tables)) for (const r of rows) for (const k of Object.keys(r)) if (r[k] === '$UID') r[k] = UID;
 
 // ---- static server with SPA fallback --------------------------------------
@@ -132,7 +133,13 @@ async function handle(route) {
     }
     return json(single ? result[0] : result, method === 'POST' ? 201 : 200);
   }
-  if (url.pathname.startsWith('/storage/v1/object/sign')) return json({ signedURL: `/object/sign/mock.png?token=mock` });
+  if (url.pathname.startsWith('/storage/v1/object/sign')) {
+    if (method === 'POST') return json({ signedURL: `${url.pathname.replace('/storage/v1', '')}?token=mock` });
+  }
+  if (url.pathname.startsWith('/storage/v1/')) {
+    const photo = new URL(`./photos/${path.basename(url.pathname)}`, import.meta.url);
+    if (photo.pathname.endsWith('.svg') && fs.existsSync(photo)) return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'image/svg+xml' }, body: fs.readFileSync(photo) });
+  }
   if (url.pathname.startsWith('/storage/v1/')) return route.fulfill({ status: 200, headers: { ...cors, 'content-type': 'image/png' }, body: PNG_1PX });
   if (url.pathname.startsWith('/functions/v1/')) return json({});
   return json({});

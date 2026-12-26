@@ -3,7 +3,8 @@ import * as THREE from "three";
 /**
  * ============================================================================
  * garmentTexture — loads a garment's real product photo as a THREE.Texture,
- * ref-counted and cached by URL, for CharacterAvatar's garment decals.
+ * ref-counted and cached by URL. Used by the human avatar (useGarmentPhotos)
+ * and by the fallback CharacterAvatar's garment decals.
  *
  * WHY THIS FILE EXISTS SEPARATELY
  * `garmentVisual.ts` is deliberately pure (no three.js, no network, no

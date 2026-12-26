@@ -10,8 +10,11 @@ import * as THREE from "three";
 
 import type { Customization } from "../../creator/customization";
 import type { EquippedGarments, GarmentVisual } from "../CharacterAvatar";
+import { planPhoto } from "./garmentPhoto";
+import { applyGarmentPhoto, clearGarmentPhoto, setGarmentOpen } from "./garmentPhotoGpu";
 import { pickGarmentTemplate, templatePartName, TEMPLATE_INFO, type GarmentTemplateId } from "./garmentTemplates";
 import type { HumanRig } from "./humanRig";
+import type { GarmentPhotos } from "./useGarmentPhotos";
 import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type EyeShapeId, type FaceShapeId, type HumanShape } from "./humanShape";
 
 export type BodyMeasurements = { heightCm?: number | null; weightKg?: number | null };
@@ -19,7 +22,7 @@ export type BodyMeasurements = { heightCm?: number | null; weightKg?: number | n
 /** The outerwear slot the mesh avatar adds on top of the four legacy slots. */
 export type HumanEquipped = EquippedGarments & { outer?: GarmentVisual };
 
-export type WornGarment = { part: string; template: GarmentTemplateId; color: string; slot: string };
+export type WornGarment = { part: string; template: GarmentTemplateId; color: string; slot: string; photoUrl?: string; open?: boolean };
 
 export type HumanLook = {
   /** Names of every optional part to show. */
@@ -91,7 +94,7 @@ export function buildHumanLook(
   let legsCovered = false;
   const add = (slot: "top" | "outer" | "bottom" | "shoes", visual: GarmentVisual | undefined) => {
     if (!visual) return;
-    const template = pickGarmentTemplate({
+    let template = pickGarmentTemplate({
       slot,
       category: visual.category ?? null,
       name: visual.name ?? null,
@@ -101,12 +104,16 @@ export function buildHumanLook(
       undrawn.push(slot);
       return;
     }
+    // Two hoodies are one mesh; the outer one becomes a jacket rather than vanish.
+    if (slot === "outer" && garments.some((g) => g.template === template)) template = "jacket";
     const covers = TEMPLATE_INFO[template].covers;
+    // Over something else, outerwear hangs open so you can see the something.
+    const open = covers === "outer" && garments.some((g) => g.slot === "top");
     if (covers === "torso" || covers === "outer" || covers === "full") torsoCovered = true;
     if (covers === "legs") legsCovered = true;
     const part = templatePartName(template);
     if (garments.some((g) => g.part === part)) return;
-    garments.push({ part, template, color: visual.color, slot });
+    garments.push({ part, template, color: visual.color, slot, photoUrl: visual.textureUrl, open });
   };
   add("bottom", equipped?.bottom);
   add("top", equipped?.top);
@@ -152,8 +159,12 @@ function safeColor(hex: string, fallback: string): THREE.Color {
   return color;
 }
 
-/** Apply a look to a rig. Returns anything the asset did not have. */
-export function applyHumanLook(rig: HumanRig, look: HumanLook): { missing: string[]; unknownTargets: string[] } {
+/**
+ * Apply a look to a rig. Returns anything the asset did not have. A garment
+ * whose photo is in `photos` wears it, or at least its true colour.
+ */
+export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentPhotos): { missing: string[]; unknownTargets: string[] } {
+  rig.openParts = new Set(look.garments.filter((g) => g.open).map((g) => g.part));
   const { missing } = rig.setWorn(look.worn);
   const { unknown } = rig.setShape(resolveShapeWeights(look.shape, rig.manifest));
   for (const [role, hex] of Object.entries(look.roleColors)) {
@@ -162,7 +173,11 @@ export function applyHumanLook(rig: HumanRig, look: HumanLook): { missing: strin
   for (const g of look.garments) {
     const mesh = rig.parts.get(g.part);
     if (!mesh) continue;
-    (mesh.material as THREE.MeshStandardMaterial).color.copy(safeColor(g.color, "#8A8F98"));
+    const photo = g.photoUrl ? photos?.get(g.photoUrl) : undefined;
+    (mesh.material as THREE.MeshStandardMaterial).color.copy(safeColor(photo?.analysis.color ?? g.color, "#8A8F98"));
+    const plan = photo && planPhoto(photo.analysis, TEMPLATE_INFO[g.template].covers);
+    if (!photo || !plan || !applyGarmentPhoto(rig, g.part, photo.texture, photo.analysis, plan)) clearGarmentPhoto(mesh);
+    setGarmentOpen(rig, g.part, g.open ?? false);
   }
   for (const mesh of rig.parts.values()) {
     mesh.castShadow = mesh.visible;

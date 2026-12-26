@@ -95,19 +95,22 @@ not a blank screen. But that is a design intention, not a measurement.
 1. **The share card and the Outfits grid still draw the old 2D figure.**
    `ShareCard.tsx` and `OutfitsScreen` use `AvatarPreview` (SVG). Sharing a
    look is the growth loop; it should be a snapshot of the 3D canvas.
-2. **Garment photos do not reach the avatar.** Garments are tinted with a
-   colour resolved from the colour field, then the name, then a hash. A
-   garment with no colour word gets an arbitrary neutral. Either extract a
-   dominant colour at upload or ask for a swatch in `AddGarmentScreen`.
+2. **Garment photos wrap onto the avatar, with limits.** `human/garmentPhoto.ts`
+   finds the garment in its photo and fits it round the silhouette;
+   `garmentPhotoGpu.ts` reads the pixels back through the GPU and draws it.
+   Photos that show a person, a busy background or odd proportions lend only
+   their colour. Shoes are always colour only, and backs are inferred from the
+   front. Checked in a browser on drawn test photos, not on a phone and not on
+   a real catalog.
 3. **The template is guessed and cannot be corrected.** `pickGarmentTemplate`
    reads category + name. `GarmentVisual.template` is the hook for an explicit
    choice; no screen sets it and nothing stores it.
 4. **Accessories are not drawn** (bag, belt, hat share one category and no
    shape). `buildHumanLook` reports them as `undrawn`; the slot chip still
    shows them as worn.
-5. **Outerwear replaces the top instead of layering over it.** The mesh
-   supports an `outer` slot (`HumanEquipped.outer`); the try-on screen has four
-   slots and puts outerwear in `top`.
+5. **Outerwear layers over the top** in its own `outer` slot and hangs open
+   (`openFrontDistance`) when something is under it. The flat share card has one
+   torso layer, so `flattenOuter` picks which garment it shows.
 6. **Garment measurements and the wardrobe assistant have no UI.** Code,
    migrations and an Edge Function exist; no screen reaches them. The assistant
    stays off by default until the privacy policy names Anthropic as a

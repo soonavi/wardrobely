@@ -15,6 +15,7 @@ import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js
 
 import type { Customization } from "../../creator/customization";
 import { CharacterAvatar } from "../CharacterAvatar";
+import { flattenOuter } from "../garmentVisual";
 import { GltfErrorBoundary } from "../gltf/GltfModel";
 import { preloadGltf, useGltfScene } from "../gltf/gltfSource";
 import { useFrame } from "../r3f";
@@ -22,6 +23,7 @@ import { HUMAN_AVATAR_SOURCE } from "./humanAsset";
 import { applyHumanLook, buildHumanLook, type BodyMeasurements, type HumanEquipped } from "./humanLook";
 import { applyIdle, STANCE_POSE } from "./humanPose";
 import { HumanRig } from "./humanRig";
+import { useGarmentPhotos } from "./useGarmentPhotos";
 
 export interface HumanAvatarProps {
   customization: Customization;
@@ -64,18 +66,20 @@ function HumanMesh({ customization, equipped, animate = true, measurements, onRe
     [customization, equipped, measurements]
   );
 
+  const photos = useGarmentPhotos(look.garments.flatMap((g) => g.photoUrl ?? []));
+
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
 
   // Layout effect: the look must be on the rig before the first frame draws,
   // or the avatar flashes the asset's neutral body in the base layer.
   useLayoutEffect(() => {
-    const { missing, unknownTargets } = applyHumanLook(rig, look);
+    const { missing, unknownTargets } = applyHumanLook(rig, look, photos);
     if (__DEV__ && (missing.length || unknownTargets.length)) {
       console.warn("[HumanAvatar] asset is missing", { parts: missing, targets: unknownTargets });
     }
     readyRef.current?.({ statureCm: Math.round(rig.statureMetres * 1000) / 10 });
-  }, [rig, look]);
+  }, [rig, look, photos]);
 
   useFrame((state) => {
     applyIdle(rig, STANCE_POSE, state.clock.elapsedTime, animate ? 1 : 0);
@@ -89,8 +93,7 @@ export function HumanAvatar(props: HumanAvatarProps) {
   const onFallback = props.onFallback;
 
   if (failed) {
-    const { outer: _outer, ...legacy } = props.equipped ?? {};
-    return <CharacterAvatar customization={props.customization} equipped={legacy} animate={props.animate} />;
+    return <CharacterAvatar customization={props.customization} equipped={flattenOuter(props.equipped ?? {})} animate={props.animate} />;
   }
 
   return (
