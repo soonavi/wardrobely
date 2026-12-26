@@ -4,6 +4,8 @@
 // CPU shape baking, surface-bound parts, skeleton re-seating, posing.
 import { HumanRig, OPTIONAL_KINDS } from "../../../app/src/features/avatar3d/human/humanRig";
 import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type HumanShape } from "../../../app/src/features/avatar3d/human/humanShape";
+import { applyHumanLook, buildHumanLook, type HumanEquipped } from "../../../app/src/features/avatar3d/human/humanLook";
+import { DEFAULT_CUSTOMIZATION, type Customization } from "../../../app/src/features/creator/customization";
 import { REST_POSE, stanceFor } from "../../../app/src/features/avatar3d/human/humanPose";
 
 type Shot = {
@@ -17,6 +19,8 @@ type Shot = {
   /** part name -> hex */
   colors?: Record<string, string>;
   pose?: "rest" | "stance";
+  /** Dress the avatar the way the app does, from a character and an outfit. Replaces show, shape and colours. */
+  wear?: { character?: Partial<Customization>; outfit?: HumanEquipped; heightCm?: number; weightKg?: number };
 };
 
 let rig: HumanRig | null = null;
@@ -30,6 +34,13 @@ export function init(root: any, THREE: any) {
 export function applyShot(_root: any, shot: Shot, THREE: any) {
   if (!rig) throw new Error("runtime not initialised");
   const r = rig;
+  if (shot.wear) {
+    const { character, outfit, heightCm, weightKg } = shot.wear;
+    const look = buildHumanLook({ ...DEFAULT_CUSTOMIZATION, ...character }, outfit, { heightCm: heightCm ?? null, weightKg: weightKg ?? null });
+    const report = applyHumanLook(r, look);
+    r.setPose(stanceFor(look.worn));
+    return { statureCm: Math.round(r.statureMetres * 1000) / 10, ...report };
+  }
   const kindOf = (name: string) => r.partInfo.get(name)?.kind ?? "";
   const matches = (name: string, list: string[]) =>
     list.some((s) => s === name || (s.startsWith("kind:") && kindOf(name) === s.slice(5)) || (s.endsWith("*") && name.startsWith(s.slice(0, -1))));

@@ -216,7 +216,8 @@ def _tops(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
             drape_torso(suit, c, loose, start_y=start, taper=taper)
             smooth(c, iterations=6, lam=0.45)
             push_out(c, suit.body, ease * 0.9)
-        out[name] = (c, {"slot": "top", "label": label, "layer": layer})
+        out[name] = (c, {"slot": "top", "label": label, "layer": layer,
+                         "cut": {"hem": hem, "sleeve": sleeve, "neck": neck}})
 
     make("tank", suit.y_hip + 0.03, None, "scoop", 0.011, 0.25, "Tank top")
     make("tee", suit.y_hip + 0.01, 0.58, "crew", 0.013, 0.6, "T-shirt", arm_ease=1.5)
@@ -242,7 +243,7 @@ def _bottoms(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
             drape_legs(suit, c, loose, start, taper=taper)
             smooth(c, iterations=4, lam=0.45)
             push_out(c, suit.body, ease * 0.9)
-        out[name] = (c, {"slot": "bottom", "label": label, "layer": 1})
+        out[name] = (c, {"slot": "bottom", "label": label, "layer": 1, "cut": {"waist": waist, "leg": leg}})
 
     make("leggings", 1.97, 0.0045, 0.0, 0.0, "Leggings")
     make("jeans", 1.97, 0.008, 0.55, 1.0, "Jeans", relax=5)
@@ -257,7 +258,8 @@ def _bottoms(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
         smooth(c, iterations=2, lam=0.5)
         c.V = c.V + c.normals() * 0.006
         push_out(c, suit.body, 0.006)
-        out[name] = (c, {"slot": "bottom", "label": label, "layer": 1, "skirt": True})
+        out[name] = (c, {"slot": "bottom", "label": label, "layer": 1, "skirt": True,
+                        "cut": {"waist": waist, "hem": hem}})
     return out
 
 
@@ -277,7 +279,8 @@ def _dresses_and_coats(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
         drape_torso(suit, c, loose, taper=0.03)
         smooth(c, iterations=5, lam=0.45)
         push_out(c, suit.body, ease * 0.7)
-        out[name] = (c, {"slot": slot, "label": label, "layer": layer, "skirt": True})
+        out[name] = (c, {"slot": slot, "label": label, "layer": layer, "skirt": True,
+                         "cut": {"hem": hem, "sleeve": sleeve, "neck": neck}, "seam": (skirt_top - 0.09, skirt_top + 0.05)})
 
     skirted("dress_mini", suit.y_crotch - 0.12, None, "scoop", 0.010, 0.35, "Mini dress", "dress", 2)
     skirted("dress_midi", suit.y_knee - 0.10, 0.5, "scoop", 0.010, 0.35, "Midi dress", "dress", 2)
@@ -313,22 +316,38 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
 # --------------------------------------------------------------------------
 # part emission
 # --------------------------------------------------------------------------
-def _hidden_body_verts(suit: Suit, c: Cloth, reach: float = 0.03, border: float = 0.03) -> list[list[int]]:
-    """Body vertices safely under this garment, as [start, end) runs of MH ids.
+def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] | None = None,
+                  reach: float = 0.03, border: float = 0.03) -> list[list[int]]:
+    """Vertices safely under this garment, as [start, end) runs of MH ids: of
+    the body, and of the tights that other garments are bound to, so the runtime
+    can drop the skin and the parts of inner garments that nobody can see.
 
     "Safely" means close beneath the cloth and well back from every opening,
     so removing the skin there can never show a hole at a cuff or hem.
     """
-    body_ids = np.unique(suit.body.tris)
-    P = suit.body.P[body_ids]
+    body_ids = np.union1d(np.unique(suit.body.tris), np.unique(suit.ctx.group_tris("helper-tights")))
+    P = suit.ctx.P0[body_ids]
     lo, hi = c.V.min(axis=0) - reach, c.V.max(axis=0) + reach
     cand = np.all((P >= lo) & (P <= hi), axis=1)
     if not cand.any():
         return []
     g = geom.TriMesh(c.V, c.T)
-    _, _, q = g.closest(P[cand], k=8)
-    near = np.linalg.norm(P[cand] - q, axis=1) < reach
-    edge = cKDTree(c.V[c.boundary_verts()])
+    t, _, q = g.closest(P[cand], k=8)
+    far = np.linalg.norm(P[cand] - q, axis=1)
+    near = far < reach
+    if skirt:
+        # legs stand well clear of the skirt they are inside
+        n = geom.face_normals(g.P, g.tris[t])
+        y = P[cand][:, 1]
+        low = y < min(float(c.V[:, 1].max()) - border, suit.y_hip + 0.08)
+        near |= low & (far < 0.2) & (np.einsum("ij,ij->i", P[cand] - q, n) < 0) & (np.abs(P[cand][:, 0]) < 0.25)
+        # and you can see a little way up inside the hem
+        near &= y > float(c.V[:, 1].min()) + 0.09
+    rim = c.V[c.boundary_verts()]
+    if seam:
+        # where the bodice overlaps the skirt is an edge of the mesh, not of the garment
+        rim = rim[(rim[:, 1] < seam[0]) | (rim[:, 1] > seam[1]) | (np.abs(rim[:, 0]) > 0.3)]
+    edge = cKDTree(rim)
     far_from_edge = edge.query(P[cand])[0] > border
     ids = np.sort(body_ids[cand][near & far_from_edge])
     runs: list[list[int]] = []
@@ -340,14 +359,102 @@ def _hidden_body_verts(suit: Suit, c: Cloth, reach: float = 0.03, border: float 
     return runs
 
 
+def _layer(suit: Suit, table: dict[str, tuple[Cloth, dict]], gap: float = 0.003, most: float = 0.022) -> None:
+    """Stand each garment just outside everything that is worn under it, so a
+    vest hangs over shorts whatever their cuts. The runtime drops what is well
+    covered; this is for the hems, where both are seen."""
+    under = {"top": ("bottom",), "outer": ("bottom", "top", "dress")}
+    for slot, inner_slots in under.items():
+        inner = [c for c, m in table.values() if m["slot"] in inner_slots]
+        for c, m in table.values():
+            if m["slot"] != slot:
+                continue
+            push = np.zeros(len(c.V))
+            normals = c.normals()
+            for i in inner:
+                mesh = geom.TriMesh(i.V, i.T)
+                t, _, q = mesh.closest(c.V, k=8)
+                n = geom.unit(geom.face_normals(i.V, i.T[t]))
+                off = c.V - q
+                d = np.einsum("ij,ij->i", off, n)
+                # past the inner garment's own edge there is nothing to clear
+                beside = np.linalg.norm(off - d[:, None] * n, axis=1) > 0.004
+                need = np.where(beside | (np.abs(d) > 0.05), 0.0, gap - d)
+                push = np.maximum(push, np.clip(need, 0.0, most))
+            # spread each bump so the cloth over a waistband slopes, not steps
+            e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]], c.T[:, [2, 0]]])
+            for _ in range(6):
+                acc, deg = push.copy(), np.ones(len(push))
+                for a, b in ((0, 1), (1, 0)):
+                    np.add.at(acc, e[:, a], push[e[:, b]])
+                    np.add.at(deg, e[:, a], 1)
+                push = np.maximum(push, acc / deg)
+            c.V = c.V + normals * push[:, None]
+
+
+def _true(suit: Suit, c: Cloth, cut: dict) -> None:
+    """Put every edge back on the line it was cut along. Easing and hanging the
+    cloth drags hems by centimetres; `cut` says where each one belongs."""
+    b = c.boundary_verts()
+    smooth_edge = c.copy()
+    smooth(smooth_edge, iterations=12, lam=0.5)
+    move = np.zeros_like(c.V)
+    move[b] = smooth_edge.V[b] - c.V[b]
+    V = smooth_edge.V[b]
+    arm = c.attrs["arm"][b] > 0.35
+    free = np.ones(len(b), dtype=bool)
+
+    def level(sel, y):
+        move[b[sel], 1] += y - V[sel, 1]
+        free[sel] = False
+
+    for key in ("hem", "waist"):
+        if key in cut:
+            level(free & ~arm & (np.abs(V[:, 1] - cut[key]) < 0.07), cut[key])
+    limbs = (("sleeve", suit.t_arm, arm, (suit.shoulder, suit.elbow, suit.wrist)),
+             ("leg", suit.t_leg, ~arm, (suit.hip, suit.knee, suit.ankle)))
+    for key, field, mine, joints in limbs:
+        if cut.get(key) is None:
+            continue
+        gap = cut[key] - field(V)
+        for s, sign in (("l", 1.0), ("r", -1.0)):
+            sel = free & mine & (V[:, 0] * sign > 0) & (np.abs(gap) < 0.16)
+            i = 0 if cut[key] < 1 else 1
+            move[b[sel]] += gap[sel, None] * (joints[i + 1][s] - joints[i][s])
+            free[sel] = False
+    if "neck" in cut:
+        offset, radius = NECKS[cut["neck"]]
+        n = suit.ctx.joint("neck_01") + np.asarray(offset)
+        r = np.linalg.norm(V - n, axis=1)
+        sel = free & ~arm & (np.abs(r - radius) < 0.05)
+        if sel.any():
+            move[b[sel]] += (V[sel] - n) * (r[sel].mean() / r[sel] - 1.0)[:, None]
+    # the cloth behind an edge follows it, less and less
+    e = np.unique(np.sort(np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]], c.T[:, [2, 0]]]), axis=1), axis=0)
+    edge = move[b].copy()
+    for _ in range(10):
+        acc, deg = np.zeros_like(move), np.ones(len(move))
+        for i, j in ((0, 1), (1, 0)):
+            np.add.at(acc, e[:, i], move[e[:, j]])
+            np.add.at(deg, e[:, i], 1)
+        move = acc / deg[:, None]
+        move[b] = edge
+    c.V = c.V + move
+
+
 def garment_parts(ctx) -> list[Part]:
     suit = Suit(ctx)
     table: dict[str, tuple[Cloth, dict]] = {}
     for group in (_base, _tops, _bottoms, _dresses_and_coats, _shoes):
         table.update(group(suit))
+    _layer(suit, table)
     parts = []
     for name, (c, meta) in table.items():
         c = c.compact()
+        cut = meta.pop("cut", None)
+        seam = meta.pop("seam", None)
+        if cut:
+            _true(suit, c, cut)
         is_base = meta["slot"] == "base"
         tint = c.attrs.get("tint")
         parts.append(Part(
@@ -356,9 +463,9 @@ def garment_parts(ctx) -> list[Part]:
             material=Material("BaseLayer" if is_base else "Cloth",
                               color=(0.80, 0.78, 0.75, 1) if is_base else (0.55, 0.57, 0.62, 1),
                               roughness=0.85, double_sided=True, role="base" if is_base else "cloth"),
-            kind="base" if is_base else "garment", bind_surface="cloth", visible=is_base,
+            kind="base" if is_base else "garment", bind_surface="drape" if meta.get("skirt") else "tights", visible=is_base,
             # World-axis offsets: cloth that hangs centimetres off the body must
             # not swing every time the triangle under it tilts.
-            meta={"id": name, **meta, "offset": "world", "hides": _hidden_body_verts(suit, c)},
+            meta={"id": name, **meta, "offset": "world", "hides": _hidden_verts(suit, c, meta.get("skirt", False), seam)},
         ))
     return parts

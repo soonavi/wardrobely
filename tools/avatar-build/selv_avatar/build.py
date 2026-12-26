@@ -19,7 +19,7 @@ from .face import brow_parts, lash_parts
 from .glb import GLB, USHORT
 from .mhdata import MHData, find_data_root
 from .parts import Material, Part
-from .rig import Rig, blend_weights, build_rig
+from .rig import Rig, blend_weights, build_rig, share_legs
 from .shapes import Measurer, ShapeBasis, build_shape_basis
 
 FORMAT_VERSION = 1
@@ -48,6 +48,16 @@ class Context:
         head_bones = [self.rig.names.index(n) for n in ("head", "neck_01")]
         return tris[np.isin(self.rig.dominant[tris], head_bones).all(axis=1)]
 
+    def drape_tris(self) -> np.ndarray:
+        """The tights without the inner thighs and crotch: what a skirt hangs
+        from. A skirt bound to those folds up between the legs."""
+        tris = self.group_tris("helper-tights")
+        c = self.P0[tris].mean(axis=1)
+        n = geom.unit(geom.face_normals(self.P0, tris))
+        below = c[:, 1] < self.joint("thigh_l")[1]
+        inner = below & (np.abs(c[:, 0]) < 0.25) & ((n[:, 0] * np.sign(c[:, 0]) < -0.35) | (n[:, 1] < -0.3))
+        return tris[~inner]
+
     def surface(self, name: str) -> geom.TriMesh:
         if name not in self._surfaces:
             tris = {
@@ -57,7 +67,7 @@ class Context:
                 "skirt": lambda: self.group_tris("helper-skirt"),
                 "hairguide": lambda: self.group_tris("helper-hair"),
                 "hair": lambda: np.concatenate([self.head_tris(), self.group_tris("helper-hair")]),
-                "cloth": lambda: self.group_tris("helper-tights", "helper-skirt"),
+                "drape": self.drape_tris,
                 "eye_l": lambda: self.group_tris("helper-l-eye"),
                 "eye_r": lambda: self.group_tris("helper-r-eye"),
             }[name]()
@@ -221,6 +231,8 @@ def emit_part(glb: GLB, ctx: Context, part: Part, materials: dict, skin: int | N
         custom["_BINDW"] = (np.concatenate([w16, pad], axis=1), USHORT, True)
         if part.skinned:
             joints, weights = blend_weights(rig, ids, bary)
+            if part.meta.get("skirt"):
+                joints, weights = share_legs(rig, joints, weights, part.positions[:, 0])
     if weld is not None and part.mhid is None:
         custom["_WELD"] = weld.astype(np.float32)
 

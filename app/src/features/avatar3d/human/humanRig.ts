@@ -34,7 +34,7 @@
  */
 import * as THREE from "three";
 
-import { BAG_SIZE, liftOverCloth, pressUnderCrown, type Crown, type FitGroup } from "./accessoryFit";
+import { BAG_SIZE, layHairOver, liftOverCloth, pressUnderCrown, type Crown, type FitGroup, type Layer } from "./accessoryFit";
 
 import type { GarmentRest } from "./garmentPhoto";
 
@@ -88,6 +88,10 @@ type SurfacePart = {
   fitted?: boolean;
   /** Vertices bound to one point (accessories only), found on first fit. */
   groups?: number[][];
+  /** Triangles as built, before any were dropped for being covered. */
+  index0: ArrayLike<number>;
+  /** Which garments the dropped triangles are under. */
+  coveredKey?: string;
   /** 1 where the vertex is on a sleeve (cloth only), found on first fit. */
   sleeve?: Uint8Array;
   /** Shape changed while this part was hidden; rebuild when it is shown. */
@@ -186,6 +190,15 @@ export function recomputeNormals(geometry: THREE.BufferGeometry, weld: ArrayLike
 
 /** How far out each kind of accessory lies; see `fit` in tools/avatar-build. */
 const FIT_ORDER = ["inner", "open", "all"];
+
+/** Half the width an open coat shows at the front, at its widest. */
+const OPEN_HALF = 0.08;
+
+const pick = (from: Float32Array, vertices: readonly number[]): Float32Array => {
+  const out = new Float32Array(vertices.length * 3);
+  vertices.forEach((v, i) => { out[i * 3] = from[v * 3]; out[i * 3 + 1] = from[v * 3 + 1]; out[i * 3 + 2] = from[v * 3 + 2]; });
+  return out;
+};
 
 const ARM_BONE = /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/;
 
@@ -425,7 +438,7 @@ export class HumanRig {
     if (weldAttr) own.deleteAttribute("_weld");
     mesh.geometry = own;
     this.ownedGeometries.add(own);
-    const part: SurfacePart = { mesh, ids, bary, local, rest: pos, weld, worldOffset, stale: true };
+    const part: SurfacePart = { mesh, ids, bary, local, rest: pos, weld, worldOffset, stale: true, index0: own.getIndex()?.array ?? [] };
     this.surface.set(name, part);
     return part;
   }
@@ -571,6 +584,7 @@ export class HumanRig {
       part.fitted = false;
       shown.push([name, part]);
     }
+    this.layHair(shown);
     const at = (part: SurfacePart) => part.mesh.geometry.getAttribute("position").array as Float32Array;
     const info = (name: string) => this.partInfo.get(name);
 
@@ -614,6 +628,61 @@ export class HumanRig {
       }
       lying.push({ rank: rank(name), at: at(item).subarray(loose * 3) });
     }
+  }
+
+  /** Long hair falls over the shoulders and whatever is worn on them. */
+  private layHair(shown: readonly [string, SurfacePart][]): void {
+    const hair = shown.filter(([name]) => this.partInfo.get(name)?.kind === "hair");
+    if (!hair.length || !this.bodyMesh) return;
+    const read = (g: THREE.BufferGeometry) => ({
+      at: g.getAttribute("position").array as Float32Array,
+      normal: g.getAttribute("normal").array as Float32Array,
+    });
+    const skin = read(this.bodyMesh.geometry);
+    this.shoulders ??= this.belowNeck(this.bodyMesh);
+    const layers: Layer[] = [{ at: pick(skin.at, this.shoulders), normal: pick(skin.normal, this.shoulders) }];
+    const layer = (name: string) => Number(this.partInfo.get(name)?.layer ?? 0);
+    const worn = shown.filter(([name]) => ["top", "dress", "outer"].includes(String(this.partInfo.get(name)?.slot)));
+    for (const [name, part] of worn.sort((a, b) => layer(a[0]) - layer(b[0]))) {
+      const cloth = read(part.mesh.geometry);
+      // Where a coat hangs open there is nothing for hair to lie on.
+      const open = this.openParts.has(name) ? this.closedVertices(part) : null;
+      layers.push(open ? { at: pick(cloth.at, open), normal: pick(cloth.normal, open) } : cloth);
+    }
+    for (const [, part] of hair) {
+      const g = part.mesh.geometry;
+      if (!layHairOver(g.getAttribute("position").array as Float32Array, part.index0, layers)) continue;
+      part.fitted = true;
+      recomputeNormals(g, part.weld);
+    }
+  }
+
+  private shoulders: number[] | null = null;
+
+  private belowNeck(mesh: THREE.Mesh): number[] {
+    const index = mesh.geometry.getAttribute("skinIndex");
+    const weight = mesh.geometry.getAttribute("skinWeight");
+    const isHead = this.bones.map((b) => /^(head|neck)/.test(b.name));
+    const out: number[] = [];
+    for (let i = 0; i < index.count; i++) {
+      let head = 0;
+      for (let k = 0; k < 4; k++) if (isHead[index.getComponent(i, k)]) head += weight.getComponent(i, k);
+      if (head < 0.5) out.push(i);
+    }
+    return out;
+  }
+
+  private closedVertices(part: SurfacePart): number[] {
+    const middle = this.torsoZ();
+    const out: number[] = [];
+    for (let i = 0; i < part.rest.count; i++) {
+      if (part.rest.getZ(i) < middle || Math.abs(part.rest.getX(i)) > OPEN_HALF) out.push(i);
+    }
+    return out;
+  }
+
+  private torsoZ(): number {
+    return this.joints0[Math.max(this.manifest.joints.indexOf("spine_02"), 0) * 3 + 2];
   }
 
   /** Sleeves hang beside the body; a strap across it does not lie on them. */
@@ -753,47 +822,74 @@ export class HumanRig {
       this.setPartVisible(name, want.has(name));
     }
     this.refreshBodyMask();
+    this.dropCovered();
     this.fitAccessories();
     this.ground();
     return { missing };
   }
 
   /**
-   * Drop the body triangles that sit safely under the visible garments. The
-   * build records, per garment, which body vertices are covered and well back
-   * from every hem; a triangle goes only when all three of its corners are.
+   * What the build recorded as safely under a worn garment: close beneath it and
+   * well back from every hem. Under an open coat that is only its back and sleeves.
    */
+  private coveredBy(name: string, hidden: Uint8Array): void {
+    const hides = (this.partInfo.get(name)?.hides ?? []) as number[][];
+    const open = this.openParts.has(name);
+    const middle = this.torsoZ() - 0.03;
+    for (const [a, b] of hides) {
+      if (!open) hidden.fill(1, a, b);
+      else for (let v = a; v < b; v++) if (this.basis0[v * 3 + 2] < middle || Math.abs(this.basis0[v * 3]) > 0.2) hidden[v] = 1;
+    }
+  }
+
+  private wornCloth(): string[] {
+    return Array.from(this.parts).filter(([name, mesh]) => mesh.visible && this.partInfo.get(name)?.hides).map(([name]) => name);
+  }
+
+  /** Drop the skin that is safely under the visible garments. */
   refreshBodyMask(): void {
     const body = this.bodyMesh;
     if (!body || !this.bodyMhid || !this.bodyIndex0) return;
-    const runs: number[][] = [];
-    const keyParts: string[] = [];
-    for (const [name, mesh] of this.parts) {
-      if (!mesh.visible || this.openParts.has(name)) continue;
-      const hides = this.partInfo.get(name)?.hides as number[][] | undefined;
-      if (hides && hides.length) {
-        runs.push(...hides);
-        keyParts.push(name);
-      }
-    }
-    const key = keyParts.join("|");
+    const worn = this.wornCloth();
+    const key = worn.map((name) => name + (this.openParts.has(name) ? "+" : "")).join("|");
     if (key === this.maskKey) return;
     this.maskKey = key;
-    const src = this.bodyIndex0;
-    let out: ArrayLike<number> = src;
-    if (runs.length) {
+    const hidden = new Uint8Array(this.basis0.length / 3);
+    for (const name of worn) this.coveredBy(name, hidden);
+    const mhid = this.bodyMhid;
+    this.keepTriangles(body.geometry, this.bodyIndex0, (v) => hidden[mhid[v]] === 1);
+  }
+
+  /**
+   * Drop what one garment covers of another, so a skirt never shows the
+   * underwear beneath it however the body is shaped.
+   */
+  private dropCovered(): void {
+    const worn = this.wornCloth().filter((name) => this.partInfo.get(name)?.slot !== "shoes");
+    const layer = (name: string) => Number(this.partInfo.get(name)?.layer ?? 0);
+    for (const name of worn) {
+      const part = this.surface.get(name);
+      if (!part) continue;
+      const over = worn.filter((other) => layer(other) > layer(name));
+      const key = over.map((other) => other + (this.openParts.has(other) ? "+" : "")).join("|");
+      if (key === (part.coveredKey ?? "")) continue;
+      part.coveredKey = key;
       const hidden = new Uint8Array(this.basis0.length / 3);
-      for (const [a, b] of runs) hidden.fill(1, a, b);
-      const mhid = this.bodyMhid;
-      const kept: number[] = [];
-      for (let t = 0; t < src.length; t += 3) {
-        if (hidden[mhid[src[t]]] && hidden[mhid[src[t + 1]]] && hidden[mhid[src[t + 2]]]) continue;
-        kept.push(src[t], src[t + 1], src[t + 2]);
-      }
-      out = kept;
+      for (const other of over) this.coveredBy(other, hidden);
+      const { ids } = part;
+      this.keepTriangles(part.mesh.geometry, part.index0, (v) => hidden[ids[v * 3]] + hidden[ids[v * 3 + 1]] + hidden[ids[v * 3 + 2]] === 3);
     }
-    const count = (body.geometry.getAttribute("position") as THREE.BufferAttribute).count;
-    body.geometry.setIndex(new THREE.BufferAttribute(count > 65535 ? Uint32Array.from(out) : Uint16Array.from(out), 1));
+  }
+
+  /** Index `geometry` with the triangles of `from` that have a corner in sight. */
+  private keepTriangles(geometry: THREE.BufferGeometry, from: ArrayLike<number>, covered: (vertex: number) => boolean): void {
+    const kept: number[] = [];
+    for (let t = 0; t < from.length; t += 3) {
+      if (covered(from[t]) && covered(from[t + 1]) && covered(from[t + 2])) continue;
+      kept.push(from[t], from[t + 1], from[t + 2]);
+    }
+    const count = geometry.getAttribute("position").count;
+    geometry.setIndex(new THREE.BufferAttribute(count > 65535 ? Uint32Array.from(kept) : Uint16Array.from(kept), 1));
   }
 
   /** Names of parts of one kind, in asset order. */
