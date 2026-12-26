@@ -47,6 +47,7 @@ import { useAuthStore } from "../../lib/stores/useAuthStore";
 import type { GarmentCategory, GarmentRow } from "../../lib/database.types";
 import { ANCHOR_ZONES } from "../avatar/avatars";
 import { resolveGarmentImageUrls } from "../../lib/garmentImage";
+import { pickGarmentTemplate } from "./human/garmentTemplates";
 import {
   flattenOuter,
   garmentToVisual,
@@ -83,8 +84,8 @@ import { colors, fonts, radius, spacing, type } from "../../lib/theme";
  * `productToVisual` / `garmentToVisual` carry a `textureUrl`, and HumanAvatar
  * fits it to the garment's silhouette (see human/garmentPhoto.ts), falling back to the flat colour tint whenever there's no usable image or the
  * download fails. A shopper trying on a catalog item therefore sees that item,
- * not a coloured stand-in. (The accessory slot is colour-only by design — see
- * CharacterAvatar's THE ACCESSORY SLOT.) "Save outfit" writes through
+ * not a coloured stand-in. (Accessories take their shape from their name and
+ * only their colour from the photo; see human/garmentTemplates.ts.) "Save outfit" writes through
  * src/lib/api/outfits.ts's createOutfit, so an outfit saved here shows up in
  * the Outfits tab. `outfit_items` still carries x/y/scale/rotation columns
  * from the retired 2D collage studio; this 3D flow has no 2D placement of its
@@ -487,14 +488,18 @@ function SlotChip({
     );
   }
 
-  const swatch = equippedVisual(item).color;
+  const visual = equippedVisual(item);
+  const swatch = visual.color;
   const name = equippedName(item) || label;
+  // Say so when the avatar has no shape for something, rather than let it look
+  // like the try-on is broken. Saving the outfit still keeps it.
+  const drawn = pickGarmentTemplate({ category: visual.category, name: visual.name }) !== null;
   return (
     <Pressable
       style={[styles.slotChip, styles.slotChipFilled]}
       onPress={onClear}
       accessibilityRole="button"
-      accessibilityLabel={`Remove ${name} from ${label}`}
+      accessibilityLabel={`Remove ${name} from ${label}${drawn ? "" : ". Not shown on your character"}`}
     >
       <View style={[styles.slotChipSwatch, { backgroundColor: swatch }]} />
       <Text style={styles.slotChipText} numberOfLines={1}>
@@ -503,6 +508,7 @@ function SlotChip({
       {/* Marks a slot the user doesn't own yet, so "Save outfit" asking to
           copy it into the wardrobe isn't a surprise. */}
       {item.origin === "product" && <Text style={styles.slotChipShopTag}>shop</Text>}
+      {!drawn && <Text style={styles.slotChipShopTag}>not shown</Text>}
       <Text style={styles.slotChipClear}>✕</Text>
     </Pressable>
   );

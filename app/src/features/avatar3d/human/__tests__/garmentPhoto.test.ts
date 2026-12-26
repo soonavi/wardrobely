@@ -79,7 +79,7 @@ describe("on the avatar", () => {
     rig.isolateMaterials();
   });
 
-  it.each(GARMENT_TEMPLATES.filter((t) => TEMPLATE_INFO[t].covers !== "feet"))("%s samples only cloth", (template) => {
+  it.each(GARMENT_TEMPLATES.filter((t) => !["feet", "accessory"].includes(TEMPLATE_INFO[t].covers)))("%s samples only cloth", (template) => {
     const rest = rig.garmentRest(templatePartName(template))!;
     const plan = planPhoto(striped, TEMPLATE_INFO[template].covers)!;
     const fit = fitPhotoToMesh(plan, rest);

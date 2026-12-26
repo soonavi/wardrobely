@@ -34,6 +34,8 @@
  */
 import * as THREE from "three";
 
+import { BAG_SIZE, liftOverCloth, pressUnderCrown, type Crown, type FitGroup } from "./accessoryFit";
+
 import type { GarmentRest } from "./garmentPhoto";
 
 export type TargetInfo = {
@@ -82,6 +84,12 @@ type SurfacePart = {
    * rotated by a small triangle's tilt swings a long way.
    */
   worldOffset: boolean;
+  /** Moved from where the body alone puts it, to fit what else is worn. */
+  fitted?: boolean;
+  /** Vertices bound to one point (accessories only), found on first fit. */
+  groups?: number[][];
+  /** 1 where the vertex is on a sleeve (cloth only), found on first fit. */
+  sleeve?: Uint8Array;
   /** Shape changed while this part was hidden; rebuild when it is shown. */
   stale: boolean;
 };
@@ -175,6 +183,8 @@ export function recomputeNormals(geometry: THREE.BufferGeometry, weld: ArrayLike
   }
   normal.needsUpdate = true;
 }
+
+const ARM_BONE = /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/;
 
 /** Part kinds a wearer chooses between; everything else is always on. */
 export const OPTIONAL_KINDS = ["hair", "brows", "beard", "garment", "base", "accessory"] as const;
@@ -431,7 +441,7 @@ export class HumanRig {
     const skeleton = (part.mesh as THREE.SkinnedMesh).skeleton;
     const index = part.mesh.geometry.getAttribute("skinIndex");
     const weight = part.mesh.geometry.getAttribute("skinWeight");
-    const isArm = (skeleton?.bones ?? []).map((b) => /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/.test(b.name));
+    const isArm = (skeleton?.bones ?? []).map((b) => ARM_BONE.test(b.name));
     for (let i = 0; i < count; i++) {
       positions[i * 3] = part.rest.getX(i);
       positions[i * 3 + 1] = part.rest.getY(i);
@@ -512,6 +522,7 @@ export class HumanRig {
       else part.stale = true;
     }
 
+    this.fitAccessories();
     this.reseatSkeleton(active);
     this.ground();
     return { unknown };
@@ -543,6 +554,108 @@ export class HumanRig {
     pos.needsUpdate = true;
     recomputeNormals(mesh.geometry, part.weld);
     part.stale = false;
+  }
+
+  /**
+   * Press hair under the hat being worn and lift straps over the clothes being
+   * worn. Always starts from the unfitted positions, so it can be run again.
+   */
+  private fitAccessories(): void {
+    const shown: [string, SurfacePart][] = [];
+    for (const [name, part] of this.surface) {
+      if (!part.mesh.visible) continue;
+      if (part.fitted) this.rebuildSurfacePart(part);
+      part.fitted = false;
+      shown.push([name, part]);
+    }
+    const at = (part: SurfacePart) => part.mesh.geometry.getAttribute("position").array as Float32Array;
+    const info = (name: string) => this.partInfo.get(name);
+
+    for (const [name, item] of shown) {
+      const crown = info(name)?.crown as Crown | undefined;
+      const centre = info(name)?.centre as [number, number, number] | undefined;
+      if (crown && centre) {
+        const hat = at(item);
+        // Carry the head's centre along with the hat as the head changes shape.
+        const c: [number, number, number] = [...centre];
+        for (let i = 0; i < item.rest.count; i++) {
+          c[0] += (hat[i * 3] - item.rest.getX(i)) / item.rest.count;
+          c[1] += (hat[i * 3 + 1] - item.rest.getY(i)) / item.rest.count;
+          c[2] += (hat[i * 3 + 2] - item.rest.getZ(i)) / item.rest.count;
+        }
+        for (const [other, part] of shown) {
+          if (info(other)?.kind !== "hair" || !pressUnderCrown(at(part), hat, crown, c)) continue;
+          part.fitted = true;
+          recomputeNormals(part.mesh.geometry, part.weld);
+        }
+      }
+
+      const fit = info(name)?.fit;
+      if (!fit) continue;
+      const cloth: Float32Array[] = [];
+      for (const [other, part] of shown) {
+        const o = info(other);
+        if ((o?.kind !== "garment" && o?.kind !== "base") || o.slot === "accessory" || o.slot === "shoes") continue;
+        if (o.slot === "outer" && (fit === "inner" || (fit === "open" && this.openParts.has(other)))) continue;
+        cloth.push(this.withoutSleeves(part));
+      }
+      const loose = (info(name)?.loose as number | undefined) ?? 0;
+      const out = info(name)?.out as [number, number, number] | undefined;
+      if (!liftOverCloth(at(item), this.fitGroups(item, loose, out), cloth)) continue;
+      item.fitted = true;
+      recomputeNormals(item.mesh.geometry, item.weld);
+    }
+  }
+
+  /** Sleeves hang beside the body; a strap across it does not lie on them. */
+  private withoutSleeves(part: SurfacePart): Float32Array {
+    const count = part.rest.count;
+    if (!part.sleeve) {
+      part.sleeve = new Uint8Array(count);
+      const index = part.mesh.geometry.getAttribute("skinIndex");
+      const weight = part.mesh.geometry.getAttribute("skinWeight");
+      const isArm = this.bones.map((b) => ARM_BONE.test(b.name));
+      if (index && weight) {
+        for (let i = 0; i < count; i++) {
+          let arm = 0;
+          for (let k = 0; k < 4; k++) if (isArm[index.getComponent(i, k)]) arm += weight.getComponent(i, k);
+          part.sleeve[i] = arm > 0.5 ? 1 : 0;
+        }
+      }
+    }
+    const p = part.mesh.geometry.getAttribute("position").array as Float32Array;
+    const out = new Float32Array(count * 3);
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      if (part.sleeve[i]) continue;
+      out[n++] = p[i * 3]; out[n++] = p[i * 3 + 1]; out[n++] = p[i * 3 + 2];
+    }
+    return out.subarray(0, n);
+  }
+
+  /** The points an accessory hangs from, on the body as it is shaped now. */
+  private fitGroups(part: SurfacePart, loose: number, out?: [number, number, number]): FitGroup[] {
+    const { ids, bary } = part;
+    if (!part.groups) {
+      const byPoint = new Map<string, number[]>();
+      for (let i = loose; i < part.rest.count; i++) {
+        const k = i * 3;
+        const key = [ids[k], ids[k + 1], ids[k + 2], bary[k], bary[k + 1], bary[k + 2]].join();
+        const group = byPoint.get(key);
+        if (group) group.push(i);
+        else byPoint.set(key, [i]);
+      }
+      part.groups = Array.from(byPoint.values());
+    }
+    const p = this.basis;
+    const f = this.frame;
+    return part.groups.map((vertices) => {
+      const k = vertices[0] * 3;
+      const a = ids[k] * 3, b = ids[k + 1] * 3, c = ids[k + 2] * 3;
+      triangleFrame(p, a, b, c, f);
+      const mix = (o: number) => bary[k] * p[a + o] + bary[k + 1] * p[b + o] + bary[k + 2] * p[c + o];
+      return { vertices, anchor: [mix(0), mix(1), mix(2)], normal: out && (loose > 0 || vertices.length >= BAG_SIZE) ? out : [f[6], f[7], f[8]] };
+    });
   }
 
   private reseatSkeleton(active: [SparseTarget, number, TargetInfo | undefined][]): void {
@@ -631,6 +744,7 @@ export class HumanRig {
       this.setPartVisible(name, want.has(name));
     }
     this.refreshBodyMask();
+    this.fitAccessories();
     this.ground();
     return { missing };
   }

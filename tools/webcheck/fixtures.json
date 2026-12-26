@@ -416,6 +416,80 @@
         },
         "shot": "09-jacket-side"
       }
+    ],
+    "accessories": [
+      {
+        "go": "/tryon",
+        "wait": 7000
+      },
+      {
+        "tap": "White tee",
+        "wait": 1200
+      },
+      {
+        "tap": "Blue jeans",
+        "wait": 1200
+      },
+      {
+        "tap": "Cashmere beanie",
+        "wait": 1500,
+        "shot": "01-cashmere-beanie"
+      },
+      {
+        "tap": "Run cap",
+        "wait": 1500,
+        "shot": "02-run-cap"
+      },
+      {
+        "tap": "Felt fedora",
+        "wait": 1500,
+        "shot": "03-felt-fedora"
+      },
+      {
+        "tap": "Black sunglasses",
+        "wait": 1500,
+        "shot": "04-black-sunglasses"
+      },
+      {
+        "tap": "Wool scarf",
+        "wait": 1500,
+        "shot": "05-wool-scarf"
+      },
+      {
+        "tap": "Gold necklace",
+        "wait": 1500,
+        "shot": "06-gold-necklace"
+      },
+      {
+        "tap": "Bridle belt",
+        "wait": 1500,
+        "shot": "07-bridle-belt"
+      },
+      {
+        "tap": "Canvas tote bag",
+        "wait": 1500,
+        "shot": "08-canvas-tote-bag"
+      },
+      {
+        "tap": "Leather crossbody",
+        "wait": 1500,
+        "shot": "09-leather-crossbody"
+      },
+      {
+        "tap": "Backpack",
+        "wait": 1500,
+        "shot": "10-backpack"
+      },
+      {
+        "tap": "Steel watch",
+        "wait": 1500,
+        "shot": "11-steel-watch"
+      },
+      {
+        "tap": "Card holder",
+        "wait": 1500,
+        "shot": "12-card-holder"
+      }
     ]
   },
   "photoGarments": [
@@ -530,6 +604,204 @@
       "tags": [],
       "template_id": null,
       "created_at": "2026-03-08T00:00:00Z"
+    }
+  ],
+  "accessoryGarments": [
+    {
+      "id": "p-0101",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "top",
+      "name": "White tee",
+      "color": "white",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-01T00:00:00Z"
+    },
+    {
+      "id": "p-0102",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "bottom",
+      "name": "Blue jeans",
+      "color": "blue",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-02T00:00:00Z"
+    },
+    {
+      "id": "p-0103",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Cashmere beanie",
+      "color": "navy",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-03T00:00:00Z"
+    },
+    {
+      "id": "p-0104",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Run cap",
+      "color": "black",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-04T00:00:00Z"
+    },
+    {
+      "id": "p-0105",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Felt fedora",
+      "color": "brown",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-05T00:00:00Z"
+    },
+    {
+      "id": "p-0106",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Black sunglasses",
+      "color": "black",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-06T00:00:00Z"
+    },
+    {
+      "id": "p-0107",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Wool scarf",
+      "color": "red",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-07T00:00:00Z"
+    },
+    {
+      "id": "p-0108",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Gold necklace",
+      "color": "yellow",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-08T00:00:00Z"
+    },
+    {
+      "id": "p-0109",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Bridle belt",
+      "color": "brown",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-09T00:00:00Z"
+    },
+    {
+      "id": "p-0110",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Canvas tote bag",
+      "color": "beige",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-10T00:00:00Z"
+    },
+    {
+      "id": "p-0111",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Leather crossbody",
+      "color": "brown",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-11T00:00:00Z"
+    },
+    {
+      "id": "p-0112",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Backpack",
+      "color": "green",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-12T00:00:00Z"
+    },
+    {
+      "id": "p-0113",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Steel watch",
+      "color": "gray",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-13T00:00:00Z"
+    },
+    {
+      "id": "p-0114",
+      "user_id": "$UID",
+      "source": "upload",
+      "image_url": null,
+      "image_path": null,
+      "category": "accessory",
+      "name": "Card holder",
+      "color": "black",
+      "brand": null,
+      "tags": [],
+      "template_id": null,
+      "created_at": "2026-04-14T00:00:00Z"
     }
   ]
 }

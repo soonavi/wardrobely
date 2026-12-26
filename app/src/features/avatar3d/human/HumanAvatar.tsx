@@ -21,7 +21,7 @@ import { preloadGltf, useGltfScene } from "../gltf/gltfSource";
 import { useFrame } from "../r3f";
 import { HUMAN_AVATAR_SOURCE } from "./humanAsset";
 import { applyHumanLook, buildHumanLook, type BodyMeasurements, type HumanEquipped } from "./humanLook";
-import { applyIdle, STANCE_POSE } from "./humanPose";
+import { applyIdle, stanceFor } from "./humanPose";
 import { HumanRig } from "./humanRig";
 import { useGarmentPhotos } from "./useGarmentPhotos";
 
@@ -81,8 +81,9 @@ function HumanMesh({ customization, equipped, animate = true, measurements, onRe
     readyRef.current?.({ statureCm: Math.round(rig.statureMetres * 1000) / 10 });
   }, [rig, look, photos]);
 
+  const stance = useMemo(() => stanceFor(look.worn), [look]);
   useFrame((state) => {
-    applyIdle(rig, STANCE_POSE, state.clock.elapsedTime, animate ? 1 : 0);
+    applyIdle(rig, stance, state.clock.elapsedTime, animate ? 1 : 0);
   });
 
   return <primitive object={rig.root} />;

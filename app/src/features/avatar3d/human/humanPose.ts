@@ -25,6 +25,12 @@ export const STANCE_POSE: Pose = {
   foot_r: [0, 0, -0.075],
 };
 
+/** The stance for what is being carried: the arm makes room for a bag at the hip. */
+export function stanceFor(worn: readonly string[]): Pose {
+  if (worn.includes("G_tote") || worn.includes("G_crossbody")) return { ...STANCE_POSE, upperarm_l: [0.05, 0, -0.27], lowerarm_l: [-0.12, 0, -0.16] };
+  return STANCE_POSE;
+}
+
 /** The asset's own A-pose. */
 export const REST_POSE: Pose = {};
 

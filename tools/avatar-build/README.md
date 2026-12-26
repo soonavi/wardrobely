@@ -110,6 +110,7 @@ selv_avatar/
   cloth.py     clip / subdivide / smooth / hang
   garments.py  the 22 templates and the base layer
   extras.py    beards, glasses, earrings
+  accessories.py  wardrobe accessories: hats, bags, belt, scarf, necklace, watch
   build.py     assemble and write
 preview/       headless three.js renderer that runs the app's own runtime
 ```

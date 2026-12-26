@@ -213,7 +213,7 @@ def emit_part(glb: GLB, ctx: Context, part: Part, materials: dict, skin: int | N
             joints, weights = rig.joints[part.mhid], rig.weights[part.mhid]
     else:
         surf = ctx.surface(part.bind_surface)
-        t, bary, _ = surf.closest(part.positions)
+        t, bary, _ = surf.closest(part.positions if part.anchors is None else part.anchors)
         ids = surf.tris[t]
         pad = np.zeros((len(ids), 1))
         custom["_BIND"] = (np.concatenate([ids, pad], axis=1), USHORT, False)

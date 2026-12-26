@@ -307,6 +307,7 @@ const ASPECT: Record<TemplateCoverage, [number, number] | null> = {
   skirt: [0.4, 3.5],
   full: [0.8, 4],
   feet: null, // Shoes are photographed side-on; only their colour carries over.
+  accessory: null, // Drawn from every angle there is; colour only as well.
 };
 
 function smooth(values: number[]): number[] {

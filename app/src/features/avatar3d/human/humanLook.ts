@@ -31,7 +31,7 @@ export type HumanLook = {
   roleColors: Record<string, string>;
   garments: WornGarment[];
   shape: HumanShape;
-  /** Equipped slots nothing in the asset can draw (accessories today). */
+  /** Equipped slots nothing in the asset can draw (an accessory whose name says nothing about its shape). */
   undrawn: string[];
 };
 
@@ -92,7 +92,7 @@ export function buildHumanLook(
 
   let torsoCovered = false;
   let legsCovered = false;
-  const add = (slot: "top" | "outer" | "bottom" | "shoes", visual: GarmentVisual | undefined) => {
+  const add = (slot: "top" | "outer" | "bottom" | "shoes" | "accessory", visual: GarmentVisual | undefined) => {
     if (!visual) return;
     let template = pickGarmentTemplate({
       slot,
@@ -119,7 +119,12 @@ export function buildHumanLook(
   add("top", equipped?.top);
   add("outer", equipped?.outer);
   add("shoes", equipped?.shoes);
-  if (equipped?.accessory) undrawn.push("accessory");
+  add("accessory", equipped?.accessory);
+  // One pair of frames per face.
+  if (garments.some((g) => g.template === "sunglasses")) {
+    const own = worn.indexOf("Acc_glasses");
+    if (own >= 0) worn.splice(own, 1);
+  }
 
   // A dress and trousers cannot both be drawn without one cutting through the
   // other; the dress wins, as it does in the outfit resolver.

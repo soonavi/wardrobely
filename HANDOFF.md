@@ -105,9 +105,13 @@ not a blank screen. But that is a design intention, not a measurement.
 3. **The template is guessed and cannot be corrected.** `pickGarmentTemplate`
    reads category + name. `GarmentVisual.template` is the hook for an explicit
    choice; no screen sets it and nothing stores it.
-4. **Accessories are not drawn** (bag, belt, hat share one category and no
-   shape). `buildHumanLook` reports them as `undrawn`; the slot chip still
-   shows them as worn.
+4. **Eleven accessory shapes are drawn, one at a time**: beanie, cap, brimmed
+   hat, sunglasses, scarf, necklace, belt, watch, tote, crossbody, backpack.
+   The name picks the shape. `human/accessoryFit.ts` presses hair under hats
+   and lifts straps over the clothes. Anything else (a card holder, or a name
+   that says nothing) is `undrawn` and its chip says "not shown". There is one
+   accessory slot, so a hat and a bag cannot be worn together yet. Photos lend
+   accessories only their colour.
 5. **Outerwear layers over the top** in its own `outer` slot and hangs open
    (`openFrontDistance`) when something is under it. The flat share card has one
    torso layer, so `flattenOuter` picks which garment it shows.

@@ -4,7 +4,7 @@
 // CPU shape baking, surface-bound parts, skeleton re-seating, posing.
 import { HumanRig, OPTIONAL_KINDS } from "../../../app/src/features/avatar3d/human/humanRig";
 import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type HumanShape } from "../../../app/src/features/avatar3d/human/humanShape";
-import { REST_POSE, STANCE_POSE } from "../../../app/src/features/avatar3d/human/humanPose";
+import { REST_POSE, stanceFor } from "../../../app/src/features/avatar3d/human/humanPose";
 
 type Shot = {
   shape?: Partial<HumanShape>;
@@ -56,6 +56,6 @@ export function applyShot(_root: any, shot: Shot, THREE: any) {
     const mesh = r.parts.get(name);
     if (mesh) (mesh.material as any).color.set(hex);
   }
-  r.setPose(shot.pose === "rest" ? REST_POSE : STANCE_POSE);
+  r.setPose(shot.pose === "rest" ? REST_POSE : stanceFor(worn));
   return { statureCm: Math.round(r.statureMetres * 1000) / 10, unknown, weights };
 }

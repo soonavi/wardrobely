@@ -56,6 +56,7 @@ if (SCENARIO === 'new-user') {
   tables.outfits = [];
 }
 if (SCENARIO === 'photos' || SCENARIO === 'layers') tables.garments = fixtures.photoGarments;
+if (SCENARIO === 'accessories') tables.garments = fixtures.accessoryGarments;
 for (const rows of Object.values(tables)) for (const r of rows) for (const k of Object.keys(r)) if (r[k] === '$UID') r[k] = UID;
 
 // ---- static server with SPA fallback --------------------------------------
