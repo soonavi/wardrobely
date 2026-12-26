@@ -28,7 +28,19 @@ describe("pickGarmentTemplate", () => {
     ["shoes", "White sneakers", "sneakers"],
     ["shoes", "Chelsea boots", "boots"],
     ["shoes", "Leather loafers", "flats"],
-    ["accessory", "Tote bag", null],
+    ["accessory", "Tote bag", "tote"],
+    ["accessory", "Kilnsey Wool Scarf", "scarf"],
+    ["accessory", "Run Cap", "cap"],
+    ["accessory", "Cashmere Beanie", "beanie"],
+    ["accessory", "Bridle Belt", "belt"],
+    ["accessory", "Nylon belt bag", "crossbody"],
+    ["accessory", "Suede bucket bag", "tote"],
+    ["accessory", "Canvas bucket hat", "hat"],
+    ["accessory", "Navy watch cap", "beanie"],
+    ["accessory", "Leather watch strap", null],
+    ["accessory", "Folded Leather Card Holder", null],
+    ["accessory", "Rust", null],
+    ["accessory", null, null],
   ];
   it.each(cases)("%s / %s -> %s", (category, name, expected) => {
     expect(pickGarmentTemplate({ category, name })).toBe(expected);
@@ -79,9 +91,20 @@ describe("buildHumanLook", () => {
   });
 
   it("wears no hair mesh when bald and reports an accessory it cannot draw", () => {
-    const look = buildHumanLook({ ...base, hairStyle: "bald" }, { accessory: { color: "#333", name: "Tote" } });
+    const look = buildHumanLook({ ...base, hairStyle: "bald" }, { accessory: { color: "#333", name: "Card holder" } });
     expect(look.worn.some((p) => p.startsWith("Hair_"))).toBe(false);
     expect(look.undrawn).toEqual(["accessory"]);
+  });
+
+  it("wears an accessory it can draw, and one pair of glasses at a time", () => {
+    const look = buildHumanLook(
+      { ...base, accessories: ["glasses"] },
+      { accessory: { color: "#111", name: "Round sunglasses", category: "accessory" } }
+    );
+    expect(look.worn).toContain("G_sunglasses");
+    expect(look.worn).not.toContain("Acc_glasses");
+    expect(look.undrawn).toEqual([]);
+    expect(look.garments.map((g) => g.slot)).toEqual(["accessory"]);
   });
 
   it("puts an outer layer over a top", () => {

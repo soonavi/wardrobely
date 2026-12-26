@@ -283,4 +283,31 @@ describe("HumanRig on the real asset", () => {
     expect(`#${hoodie.color.getHexString()}`.toUpperCase()).toBe("#B5473C");
     expect(Math.abs(rig.statureMetres * 100 - 181)).toBeLessThan(1.5);
   });
+
+  it("presses hair under a hat, and lets it back out when the hat comes off", async () => {
+    const rig = await makeRig();
+    const afro = { ...DEFAULT_CUSTOMIZATION, hairStyle: "afro" as const };
+    applyHumanLook(rig, buildHumanLook(afro));
+    const loose = Float32Array.from(positions(rig, "Hair_afro"));
+    applyHumanLook(rig, buildHumanLook(afro, { accessory: { color: "#123", name: "Beanie", category: "accessory" } }));
+    expect(bounds(positions(rig, "Hair_afro")).max[1]).toBeLessThan(bounds(positions(rig, "G_beanie")).max[1]);
+    expect(bounds(loose).max[1]).toBeGreaterThan(bounds(positions(rig, "G_beanie")).max[1]);
+    applyHumanLook(rig, buildHumanLook(afro));
+    expect(positions(rig, "Hair_afro")).toEqual(loose);
+  });
+
+  it("wears a belt over whatever is under it, the same way every time", async () => {
+    const rig = await makeRig();
+    const belt = { color: "#321", name: "Belt", category: "accessory" as const };
+    const front = (part: string) => bounds(positions(rig, part)).max[2];
+    applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION, { accessory: belt }));
+    const bare = front("G_belt");
+    const hoodie = { color: "#fff", name: "Hoodie", category: "top" as const };
+    const look = buildHumanLook(DEFAULT_CUSTOMIZATION, { top: hoodie, accessory: belt });
+    applyHumanLook(rig, look);
+    const over = Float32Array.from(positions(rig, "G_belt"));
+    expect(front("G_belt")).toBeGreaterThan(bare + 0.005);
+    applyHumanLook(rig, look);
+    expect(positions(rig, "G_belt")).toEqual(over);
+  });
 });

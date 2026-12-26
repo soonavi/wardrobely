@@ -39,6 +39,7 @@ class Part:
     colors: np.ndarray | None = None      # (n, 3|4) linear, multiplies the material colour
     mhid: np.ndarray | None = None        # direct parts: MH vertex index per vertex
     bind_surface: str | None = None       # surface parts: which guide surface to bind to
+    anchors: np.ndarray | None = None      # surface parts: bind each vertex where this point is, so a bag moves as one
     weld: np.ndarray | None = None        # vertices sharing an id share a normal
     skinned: bool = True
     visible: bool = True

@@ -16,12 +16,13 @@ export const GARMENT_TEMPLATES = [
   "tank", "tee", "crop", "longsleeve", "shirt", "sweater", "hoodie", "jacket", "coat",
   "leggings", "jeans", "trousers", "shorts", "skirt_mini", "skirt_midi", "skirt_maxi",
   "dress_mini", "dress_midi", "dress_maxi", "sneakers", "boots", "flats",
+  "beanie", "cap", "hat", "sunglasses", "scarf", "necklace", "belt", "watch", "tote", "crossbody", "backpack",
 ] as const;
 
 export type GarmentTemplateId = (typeof GARMENT_TEMPLATES)[number];
 
 /** What a template covers, which decides what may be worn with it. */
-export type TemplateCoverage = "torso" | "outer" | "legs" | "skirt" | "full" | "feet";
+export type TemplateCoverage = "torso" | "outer" | "legs" | "skirt" | "full" | "feet" | "accessory";
 
 export const TEMPLATE_INFO: Record<GarmentTemplateId, { label: string; covers: TemplateCoverage }> = {
   tank: { label: "Tank top", covers: "torso" },
@@ -46,6 +47,17 @@ export const TEMPLATE_INFO: Record<GarmentTemplateId, { label: string; covers: T
   sneakers: { label: "Sneakers", covers: "feet" },
   boots: { label: "Boots", covers: "feet" },
   flats: { label: "Flats", covers: "feet" },
+  beanie: { label: "Beanie", covers: "accessory" },
+  cap: { label: "Cap", covers: "accessory" },
+  hat: { label: "Brimmed hat", covers: "accessory" },
+  sunglasses: { label: "Sunglasses", covers: "accessory" },
+  scarf: { label: "Scarf", covers: "accessory" },
+  necklace: { label: "Necklace", covers: "accessory" },
+  belt: { label: "Belt", covers: "accessory" },
+  watch: { label: "Watch", covers: "accessory" },
+  tote: { label: "Tote bag", covers: "accessory" },
+  crossbody: { label: "Crossbody bag", covers: "accessory" },
+  backpack: { label: "Backpack", covers: "accessory" },
 };
 
 export function isGarmentTemplate(value: unknown): value is GarmentTemplateId {
@@ -93,6 +105,24 @@ const SHOE_RULES: Rule[] = [
   [/\b(sneaker|sneakers|trainer|trainers|runner|running|kicks|high[- ]?top)\b/, "sneakers"],
 ];
 
+/** Things sold beside an accessory, or named after one, that are not worn like it. */
+const NOT_WORN = /\b(wallet|card ?holder|cardholder|case|charm|keyring|key ?chain|watch (strap|band)|hair|laces|umbrella)\b/;
+
+// Bags first: a "belt bag" is not a belt, nor a "bucket bag" a hat.
+const ACCESSORY_RULES: Rule[] = [
+  [/\b(backpack|back pack|rucksack|knapsack)s?\b/, "backpack"],
+  [/\b(cross-?body|cross body|messenger|satchel|sling|belt bag|bum ?bag|fanny pack|camera bag|saddle bag|purse)\b/, "crossbody"],
+  [/\b(tote|shopper|handbag|shoulder bag|bucket bag|hobo|bag)s?\b/, "tote"],
+  [/\b(beanie|toque|bobble hat|watch cap|skull ?cap|knit(ted)? hat|wool(l?en)? hat)s?\b/, "beanie"],
+  [/\b(cap|snapback|trucker)s?\b/, "cap"],
+  [/\b(hat|fedora|panama|trilby|boater)s?\b/, "hat"],
+  [/\b(sunglasses|sunnies|shades|aviators|wayfarers?)\b/, "sunglasses"],
+  [/\b(scarf|scarves|snood|shawl|pashmina|muffler)\b/, "scarf"],
+  [/\bbelts?\b/, "belt"],
+  [/\b(necklace|pendant|choker|locket|chain)s?\b/, "necklace"],
+  [/\b(watch|watches|chronograph|timepiece)\b/, "watch"],
+];
+
 function firstMatch(rules: Rule[], text: string): GarmentTemplateId | null {
   for (const [pattern, id] of rules) if (pattern.test(text)) return id;
   return null;
@@ -118,8 +148,8 @@ export type TemplateQuery = {
 
 /**
  * The silhouette for a garment, or `null` when nothing in the asset can stand
- * in for it (accessories: a bag, a belt and a beanie share a category and no
- * shape).
+ * in for it. Clothes always have a likely shape; an accessory named only "Rust"
+ * could be a scarf or a belt, and a guess would put the wrong thing on someone.
  */
 export function pickGarmentTemplate(q: TemplateQuery): GarmentTemplateId | null {
   if (isGarmentTemplate(q.template)) return q.template;
@@ -147,6 +177,8 @@ export function pickGarmentTemplate(q: TemplateQuery): GarmentTemplateId | null 
       return firstMatch(BOTTOM_RULES, text) ?? "jeans";
     case "shoes":
       return firstMatch(SHOE_RULES, text) ?? "sneakers";
+    case "accessory":
+      return NOT_WORN.test(text) ? null : firstMatch(ACCESSORY_RULES, text);
     default:
       return null;
   }
