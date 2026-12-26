@@ -38,8 +38,8 @@ import { colors, radius, type } from "../../lib/theme";
 /**
  * The slots the flat share-card figure can actually tint.
  *
- * `EquipSlot` also contains `accessory` (the 3D character wears it at the
- * neckline), but `AvatarPreview` is a 2D vector illustration with no geometry
+ * `EquipSlot` also contains `accessory` (hats, bags and so on, worn by the
+ * 3D character), but `AvatarPreview` is a 2D vector illustration with no geometry
  * for one, so there is nowhere to put its colour. `outer` is folded into the
  * figure's single torso layer by `flattenOuter`. Listed explicitly, and typed
  * against `EquipSlot`, so that adding a slot to the shared vocabulary forces a

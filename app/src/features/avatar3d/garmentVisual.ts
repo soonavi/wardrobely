@@ -24,17 +24,20 @@ import type { GarmentCategory, GarmentRow } from "../../lib/database.types";
 // Babel both erase `import type` entirely, so nothing from shop.ts survives
 // into the bundle.
 import type { ProductWithBrand } from "../../lib/api/shop";
+import { accessoryPlace } from "./human/garmentTemplates";
 
-/** The body slots CharacterAvatar can actually render a garment onto. */
-export type EquipSlot = "top" | "outer" | "bottom" | "shoes" | "accessory";
+/** The slots that hold exactly one garment. */
+export type BodySlot = "top" | "outer" | "bottom" | "shoes";
+/** Everywhere something can be worn. `accessory` holds several: one per place on the body. */
+export type EquipSlot = BodySlot | "accessory";
 
 /**
  * Category -> renderable slot. `top`/`outerwear` both dress the torso+arms
  * slot; `dress` ALSO uses the `top` slot (`garmentToVisual`/`productToVisual`
  * additionally mark it `long: true` so CharacterAvatar hangs a skirt panel
  * over the legs, and so a dress photo projects across the whole silhouette
- * rather than stopping at the hip); `accessory` dresses the character's
- * neckline (see CharacterAvatar's buildNeckAccessory).
+ * rather than stopping at the hip); `accessory` is shared by everything
+ * from hats to bags (see `wearAccessory`).
  *
  * Every `GarmentCategory` maps to a real slot today — the `null` return is
  * kept as the exhaustiveness valve for a category added to the DB enum
@@ -70,7 +73,17 @@ export function mapCategoryToSlot(category: GarmentCategory): EquipSlot | null {
  */
 export interface LayeredOutfitItem {
   layer_order: number;
-  garment: { category: GarmentCategory };
+  garment: { category: GarmentCategory; name?: string | null };
+}
+
+/**
+ * Put an accessory on alongside the others. A beanie, a scarf and a tote go
+ * together; a second hat replaces the first. Something the avatar has no shape
+ * for collides with nothing.
+ */
+export function wearAccessory<T>(worn: readonly T[], item: T, nameOf: (item: T) => string | null | undefined): T[] {
+  const place = accessoryPlace(nameOf(item));
+  return [...worn.filter((other) => other !== item && (!place || accessoryPlace(nameOf(other)) !== place)), item];
 }
 
 /**
@@ -90,6 +103,8 @@ export interface LayeredOutfitItem {
  *     not a collision: outerwear has its own slot, over the top.) This is
  *     the same "keep the top-most layer" tie-break `createOutfit` already
  *     applies when writing outfit_items.
+ *     Accessories collide only when they go in the same place: two hats do,
+ *     a hat and a bag do not.
  *   * **unrenderable categories.** None today, but `mapCategoryToSlot` can
  *     return `null` for a category added to the DB enum ahead of the model.
  *
@@ -104,14 +119,19 @@ export interface LayeredOutfitItem {
  */
 export function resolveOutfitSlots<T extends LayeredOutfitItem>(
   items: readonly T[]
-): { bySlot: Partial<Record<EquipSlot, T>>; hidden: T[] } {
-  const bySlot: Partial<Record<EquipSlot, T>> = {};
+): { bySlot: Partial<Record<BodySlot, T>>; accessories: T[]; hidden: T[] } {
+  const bySlot: Partial<Record<BodySlot, T>> = {};
+  const loose: T[] = [];
   const hidden: T[] = [];
 
   for (const item of items) {
     const slot = mapCategoryToSlot(item.garment.category);
     if (!slot) {
       hidden.push(item);
+      continue;
+    }
+    if (slot === "accessory") {
+      loose.push(item);
       continue;
     }
 
@@ -133,7 +153,14 @@ export function resolveOutfitSlots<T extends LayeredOutfitItem>(
     hidden.push(bottom);
   }
 
-  return { bySlot, hidden };
+  let accessories: T[] = [];
+  for (const item of loose.sort((a, b) => a.layer_order - b.layer_order)) {
+    const next = wearAccessory(accessories, item, (i) => i.garment.name);
+    hidden.push(...accessories.filter((i) => !next.includes(i)));
+    accessories = next;
+  }
+
+  return { bySlot, accessories, hidden };
 }
 
 /**

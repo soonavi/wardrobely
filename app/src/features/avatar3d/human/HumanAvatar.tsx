@@ -94,7 +94,10 @@ export function HumanAvatar(props: HumanAvatarProps) {
   const onFallback = props.onFallback;
 
   if (failed) {
-    return <CharacterAvatar customization={props.customization} equipped={flattenOuter(props.equipped ?? {})} animate={props.animate} />;
+    // The primitive figure has one accessory slot.
+    const { accessories, ...clothes } = props.equipped ?? {};
+    const equipped = { ...flattenOuter(clothes), accessory: accessories?.[0] };
+    return <CharacterAvatar customization={props.customization} equipped={equipped} animate={props.animate} />;
   }
 
   return (

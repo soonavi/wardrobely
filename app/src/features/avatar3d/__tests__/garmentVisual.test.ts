@@ -444,8 +444,8 @@ describe("flattenOuter", () => {
 });
 
 describe("resolveOutfitSlots", () => {
-  function outfitItem(category: GarmentCategory, layer_order: number): LayeredOutfitItem {
-    return { layer_order, garment: { category } };
+  function outfitItem(category: GarmentCategory, layer_order: number, name?: string): LayeredOutfitItem {
+    return { layer_order, garment: { category, name } };
   }
 
   it("puts one item per slot and hides nothing when there are no collisions", () => {
@@ -455,13 +455,13 @@ describe("resolveOutfitSlots", () => {
       outfitItem("shoes", 2),
       outfitItem("accessory", 3),
     ];
-    const { bySlot, hidden } = resolveOutfitSlots(items);
+    const { bySlot, accessories, hidden } = resolveOutfitSlots(items);
 
     expect(hidden).toEqual([]);
     expect(bySlot.top).toBe(items[1]);
     expect(bySlot.bottom).toBe(items[0]);
     expect(bySlot.shoes).toBe(items[2]);
-    expect(bySlot.accessory).toBe(items[3]);
+    expect(accessories).toEqual([items[3]]);
   });
 
   it("gives the slot to the highest layer and hides the loser", () => {
@@ -489,19 +489,26 @@ describe("resolveOutfitSlots", () => {
   // collides with a garment.
   it("never hides an accessory just for being an accessory", () => {
     const accessory = outfitItem("accessory", 0);
-    const { bySlot, hidden } = resolveOutfitSlots([accessory, outfitItem("top", 1)]);
+    const { accessories, hidden } = resolveOutfitSlots([accessory, outfitItem("top", 1)]);
 
-    expect(bySlot.accessory).toBe(accessory);
+    expect(accessories).toEqual([accessory]);
     expect(hidden).toEqual([]);
   });
 
-  it("still collides two accessories against each other, top layer winning", () => {
-    const scarf = outfitItem("accessory", 0);
-    const belt = outfitItem("accessory", 1);
-    const { bySlot, hidden } = resolveOutfitSlots([scarf, belt]);
+  it("wears accessories together unless they go in the same place", () => {
+    const beanie = outfitItem("accessory", 4, "Cashmere beanie");
+    const scarf = outfitItem("accessory", 5, "Wool scarf");
+    const tote = outfitItem("accessory", 6, "Canvas tote");
+    const cap = outfitItem("accessory", 7, "Run cap");
+    const { accessories, hidden } = resolveOutfitSlots([cap, tote, beanie, scarf]);
 
-    expect(bySlot.accessory).toBe(belt);
-    expect(hidden).toEqual([scarf]);
+    expect(accessories).toEqual([scarf, tote, cap]);
+    expect(hidden).toEqual([beanie]);
+  });
+
+  it("keeps every accessory it has no shape for", () => {
+    const items = [outfitItem("accessory", 4, "Card holder"), outfitItem("accessory", 5, "Umbrella"), outfitItem("accessory", 6)];
+    expect(resolveOutfitSlots(items)).toMatchObject({ accessories: items, hidden: [] });
   });
 
   // A dress dresses the torso AND the legs, so separate bottoms would poke
@@ -535,17 +542,19 @@ describe("resolveOutfitSlots", () => {
       outfitItem("bottom", 2),
       outfitItem("dress", 3),
       outfitItem("shoes", 4),
-      outfitItem("accessory", 5),
+      outfitItem("accessory", 5, "Cap"),
+      outfitItem("accessory", 6, "Fedora"),
+      outfitItem("accessory", 7, "Belt"),
     ];
-    const { bySlot, hidden } = resolveOutfitSlots(items);
-    const accountedFor = [...Object.values(bySlot), ...hidden];
+    const { bySlot, accessories, hidden } = resolveOutfitSlots(items);
+    const accountedFor = [...Object.values(bySlot), ...accessories, ...hidden];
 
     expect(accountedFor).toHaveLength(items.length);
     expect(new Set(accountedFor).size).toBe(items.length);
   });
 
   it("handles an empty outfit", () => {
-    expect(resolveOutfitSlots([])).toEqual({ bySlot: {}, hidden: [] });
+    expect(resolveOutfitSlots([])).toEqual({ bySlot: {}, accessories: [], hidden: [] });
   });
 });
 

@@ -91,7 +91,7 @@ describe("buildHumanLook", () => {
   });
 
   it("wears no hair mesh when bald and reports an accessory it cannot draw", () => {
-    const look = buildHumanLook({ ...base, hairStyle: "bald" }, { accessory: { color: "#333", name: "Card holder" } });
+    const look = buildHumanLook({ ...base, hairStyle: "bald" }, { accessories: [{ color: "#333", name: "Card holder" }] });
     expect(look.worn.some((p) => p.startsWith("Hair_"))).toBe(false);
     expect(look.undrawn).toEqual(["accessory"]);
   });
@@ -99,7 +99,7 @@ describe("buildHumanLook", () => {
   it("wears an accessory it can draw, and one pair of glasses at a time", () => {
     const look = buildHumanLook(
       { ...base, accessories: ["glasses"] },
-      { accessory: { color: "#111", name: "Round sunglasses", category: "accessory" } }
+      { accessories: [{ color: "#111", name: "Round sunglasses", category: "accessory" }] }
     );
     expect(look.worn).toContain("G_sunglasses");
     expect(look.worn).not.toContain("Acc_glasses");

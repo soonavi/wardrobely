@@ -184,6 +184,9 @@ export function recomputeNormals(geometry: THREE.BufferGeometry, weld: ArrayLike
   normal.needsUpdate = true;
 }
 
+/** How far out each kind of accessory lies; see `fit` in tools/avatar-build. */
+const FIT_ORDER = ["inner", "open", "all"];
+
 const ARM_BONE = /^(upperarm|lowerarm|hand|thumb|index|middle|ring|pinky)/;
 
 /** Part kinds a wearer chooses between; everything else is always on. */
@@ -571,7 +574,10 @@ export class HumanRig {
     const at = (part: SurfacePart) => part.mesh.geometry.getAttribute("position").array as Float32Array;
     const info = (name: string) => this.partInfo.get(name);
 
-    for (const [name, item] of shown) {
+    // Innermost first, so a bag's strap can lie on the belt and scarf under it.
+    const rank = (name: string) => FIT_ORDER.indexOf(String(info(name)?.fit));
+    const lying: { rank: number; at: Float32Array }[] = [];
+    for (const [name, item] of [...shown].sort((a, b) => rank(a[0]) - rank(b[0]))) {
       const crown = info(name)?.crown as Crown | undefined;
       const centre = info(name)?.centre as [number, number, number] | undefined;
       if (crown && centre) {
@@ -601,9 +607,12 @@ export class HumanRig {
       }
       const loose = (info(name)?.loose as number | undefined) ?? 0;
       const out = info(name)?.out as [number, number, number] | undefined;
-      if (!liftOverCloth(at(item), this.fitGroups(item, loose, out), cloth)) continue;
-      item.fitted = true;
-      recomputeNormals(item.mesh.geometry, item.weld);
+      for (const under of lying) if (under.rank < rank(name)) cloth.push(under.at);
+      if (liftOverCloth(at(item), this.fitGroups(item, loose, out), cloth)) {
+        item.fitted = true;
+        recomputeNormals(item.mesh.geometry, item.weld);
+      }
+      lying.push({ rank: rank(name), at: at(item).subarray(loose * 3) });
     }
   }
 

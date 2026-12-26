@@ -26,7 +26,7 @@ const args = Object.fromEntries(
   }, []),
 );
 if (!args.dist || !args.out) {
-  console.error('usage: run.mjs --dist <expo web export dir> --out <screenshot dir> [--scenario returning|new-user|photos|layers] [--only name,name]');
+  console.error('usage: run.mjs --dist <expo web export dir> --out <screenshot dir> [--scenario returning|new-user|photos|layers|accessories|together] [--only name,name]');
   process.exit(2);
 }
 const DIST = path.resolve(args.dist);
@@ -56,7 +56,8 @@ if (SCENARIO === 'new-user') {
   tables.outfits = [];
 }
 if (SCENARIO === 'photos' || SCENARIO === 'layers') tables.garments = fixtures.photoGarments;
-if (SCENARIO === 'accessories') tables.garments = fixtures.accessoryGarments;
+if (SCENARIO === 'accessories' || SCENARIO === 'together') tables.garments = fixtures.accessoryGarments;
+if (SCENARIO === 'together') tables.brand_products = fixtures.shopProducts;
 for (const rows of Object.values(tables)) for (const r of rows) for (const k of Object.keys(r)) if (r[k] === '$UID') r[k] = UID;
 
 // ---- static server with SPA fallback --------------------------------------
@@ -116,13 +117,16 @@ async function handle(route) {
     const rows = tables[table] ?? (tables[table] = []);
     const single = (req.headers().accept || '').includes('vnd.pgrst.object');
     if (method === 'GET' || method === 'HEAD') {
-      const out = filterRows(rows, url.searchParams);
+      let out = filterRows(rows, url.searchParams);
+      if (table === 'outfits' && (url.searchParams.get('select') || '').includes('outfit_items(')) {
+        out = out.map((o) => ({ ...o, outfit_items: (tables.outfit_items ?? []).filter((i) => i.outfit_id === o.id).map((i) => ({ ...i, garment: tables.garments.find((g) => g.id === i.garment_id) })) }));
+      }
       if (single) return out.length ? json(out[0]) : json({ code: 'PGRST116', message: 'no rows', details: 'The result contains 0 rows' }, 406);
       return json(out, 200, { 'content-range': `0-${Math.max(out.length - 1, 0)}/${out.length}` });
     }
     let body = {};
     try { body = JSON.parse(req.postData() || '{}'); } catch { /* not json */ }
-    writes.push(`${method} ${table} ${JSON.stringify(body).slice(0, 160)}`);
+    writes.push(`${method} ${table} ${JSON.stringify(body).slice(0, 700)}`);
     if (method === 'DELETE') { const gone = filterRows(rows, url.searchParams); tables[table] = rows.filter((r) => !gone.includes(r)); return json(single ? gone[0] ?? null : gone); }
     const incoming = Array.isArray(body) ? body : [body];
     const result = [];
@@ -155,6 +159,7 @@ await context.addInitScript(([session]) => {
 await context.route(`${MOCK_ORIGIN}/**`, handle);
 const page = await context.newPage();
 const problems = [];
+page.on('dialog', (d) => { console.log(`dialog: ${d.message().replace(/\s+/g, ' ').slice(0, 300)}`); d.accept(); });
 page.on('console', (m) => { if (m.type() === 'error') problems.push(`[console.error] ${m.text().slice(0, 400)}`); });
 page.on('pageerror', (e) => problems.push(`[pageerror] ${String(e.message).slice(0, 400)}`));
 page.on('requestfailed', (r) => { if (!r.url().startsWith('data:')) problems.push(`[requestfailed] ${r.url().slice(0, 160)} ${r.failure()?.errorText}`); });
@@ -181,6 +186,7 @@ const steps = typeof args.steps === 'string' ? JSON.parse(fs.readFileSync(path.r
 for (const step of steps) {
   if (step.go) await go(step.go, step.wait);
   if (step.tap) await tapText(step.tap, step);
+  if (step.fill) await page.locator('input:visible').last().fill(step.fill);
   if (step.drag) {
     const box = { x: 195, y: step.drag.y ?? 300 };
     await page.mouse.move(box.x, box.y);
