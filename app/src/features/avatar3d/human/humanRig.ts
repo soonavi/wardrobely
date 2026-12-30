@@ -35,6 +35,7 @@
 import * as THREE from "three";
 
 import { BAG_SIZE, layHairOver, liftOverCloth, pressUnderCrown, type Crown, type FitGroup, type Layer } from "./accessoryFit";
+import { bucketSkin, clearSkin, findSkin, skinLayer, skinMesh, type SkinContact, type SkinCut, type SkinMesh } from "./clothFit";
 
 import type { GarmentRest } from "./garmentPhoto";
 
@@ -92,6 +93,8 @@ type SurfacePart = {
   index0: ArrayLike<number>;
   /** Which garments the dropped triangles are under. */
   coveredKey?: string;
+  /** Clothes only: the skin each vertex lies over. */
+  contact?: SkinContact;
   /** 1 where the vertex is on a sleeve (cloth only), found on first fit. */
   sleeve?: Uint8Array;
   /** Shape changed while this part was hidden; rebuild when it is shown. */
@@ -503,6 +506,7 @@ export class HumanRig {
       active.push([t, w, this.manifest.targets[name]]);
     }
     this.weights = clean;
+    this.skinNow = null;
 
     const p = this.basis;
     p.set(this.basis0);
@@ -567,10 +571,32 @@ export class HumanRig {
       arr[k + 1] = wa * p[a + 1] + wb * p[b + 1] + wc * p[c + 1] + lx * f[1] + ly * f[4] + lz * f[7];
       arr[k + 2] = wa * p[a + 2] + wb * p[b + 2] + wc * p[c + 2] + lx * f[2] + ly * f[5] + lz * f[8];
     }
+    this.keepOffSkin(part, arr);
     pos.needsUpdate = true;
     recomputeNormals(mesh.geometry, part.weld);
     part.stale = false;
   }
+
+  private keepOffSkin(part: SurfacePart, cloth: Float32Array): void {
+    const info = this.partInfo.get(part.mesh.name);
+    if ((info?.kind !== "garment" && info?.kind !== "base") || info.slot === "accessory" || info.slot === "shoes") return;
+    const mhid = this.bodyMhid;
+    if (!this.bodyIndex0 || !mhid) return;
+    // All of the skin, including what is not drawn because clothes cover it.
+    const mesh = (this.skin ??= skinMesh(Uint32Array.from(this.bodyIndex0, (v) => mhid[v]), this.basis.length / 3));
+    if (!part.contact) {
+      const cut = (this.skinCut ??= { ...skinLayer(this.basis0, mesh), cells: bucketSkin(this.basis0, mesh), seeds: new Int32Array(this.basis0.length / 3).fill(-2) });
+      // Outer layers stand further off, so that two pressed to the skin stay in order.
+      part.contact = findSkin(part.rest.array as Float32Array, (v) => part.ids[v * 3], cut, mesh, 0.003 + 0.0015 * Number(info.layer ?? 0));
+    }
+    clearSkin(cloth, part.index0, (this.skinNow ??= skinLayer(this.basis, mesh)), mesh, part.contact);
+  }
+
+  private skin: SkinMesh | null = null;
+  /** The skin as built, which clothes were cut to. */
+  private skinCut: SkinCut | null = null;
+  /** The skin on its current shape; dropped when the shape changes. */
+  private skinNow: Layer | null = null;
 
   /**
    * Press hair under the hat being worn and lift straps over the clothes being

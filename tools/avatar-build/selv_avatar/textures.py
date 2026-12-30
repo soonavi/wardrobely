@@ -17,10 +17,10 @@ from __future__ import annotations
 import os
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw
 from scipy import ndimage as ndi
 
-from .proxies import BROWS, DETAIL_TILES, HAIR, cc0_folder
+from .proxies import BROWS, COIL_SIZE, COILS, DETAIL_TILES, HAIR, cc0_folder
 
 K = 0.3  # must match SKIN_K in the app's humanSurface.ts
 SKIN = {"light_f": ("young_caucasian_female", "young_lightskinned_female_diffuse.png"),
@@ -174,6 +174,7 @@ def build(ctx, body, out: str) -> dict[str, int]:
         img = strands(rgba, 1024)
         if source == "afro01":  # drawn for black hair; the full range turns blond curls to straw
             img[..., 0] = 0.5 + 0.55 * (img[..., 0] - 0.5)
+            coils(img)
         save(os.path.join(out, f"hair_{source}.jpg"), img, 84)
 
     # ---- lashes, brows, iris
@@ -203,6 +204,48 @@ def build(ctx, body, out: str) -> dict[str, int]:
 
 
 IRIS = (722, 306, 122)  # centre and radius in the 1024px eye image
+
+
+def coils(img):
+    """Draw clumps of tight coils into an empty stretch of the afro's image.
+    The source has only loose waves and speckle. See COILS in proxies.py."""
+    rng = np.random.default_rng(11)
+    size = img.shape[0]
+    for u, v in COILS:
+        w = int(COIL_SIZE * size)
+        k = 4  # drawn large, then averaged down
+        shade = Image.new("L", (w * k, w * k), 0)
+        solid = Image.new("L", (w * k, w * k), 0)
+        ds, da = ImageDraw.Draw(shade), ImageDraw.Draw(solid)
+        n = 150
+        for i in range(n):
+            # the lowest are dark and spread widest; the last lie on top in the light
+            deep = i / n
+            r = 0.40 * (1 - 0.25 * deep) * np.sqrt(rng.random())
+            a = rng.uniform(0, 2 * np.pi)
+            c = np.array([0.5 + r * np.cos(a), 0.5 + r * np.sin(a)])
+            turn = rng.uniform(1.3, 2.6)
+            t = np.linspace(0, turn * 2 * np.pi, 60)
+            big = rng.uniform(0.035, 0.065) * (1 - 0.35 * t / t[-1])
+            drift = rng.normal(size=2) * 0.045 * (t / t[-1])[:, None]
+            flat = rng.uniform(0.45, 1.0)
+            spin = rng.uniform(0, np.pi)
+            x, y = big * np.cos(t + a), big * flat * np.sin(t + a)
+            P = c + drift + np.stack([x * np.cos(spin) - y * np.sin(spin), x * np.sin(spin) + y * np.cos(spin)], axis=1)
+            P = P * w * k
+            tone = 0.16 + 0.50 * deep + rng.uniform(-0.05, 0.05)
+            for j in range(len(P) - 1):
+                # the near side of each turn catches the light
+                lit = tone + 0.16 * np.sin(t[j] + a)
+                line = [tuple(P[j]), tuple(P[j + 1])]
+                ds.line(line, fill=int(255 * np.clip(lit, 0.04, 1)), width=int(0.016 * w * k))
+                da.line(line, fill=255, width=int(0.016 * w * k))
+        A = np.asarray(solid.resize((w, w), Image.BOX), dtype=np.float32) / 255
+        L = np.asarray(shade.resize((w, w), Image.BOX), dtype=np.float32) / 255
+        L = np.where(A > 0.02, L / np.maximum(A, 0.02), 0.12)
+        x, y = int(u * size), int(v * size)
+        img[y:y + w, x:x + w, 0] = L
+        img[y:y + w, x:x + w, 1] = A
 
 
 def strands(rgba, size):

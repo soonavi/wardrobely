@@ -246,6 +246,40 @@ describe("HumanRig on the real asset", () => {
     for (const v of positions(rig, "G_jeans")) if (!Number.isFinite(v)) throw new Error("NaN in jeans");
   });
 
+  it.each([
+    ["heavy", { frame: 0.8, volume: 1.1 }],
+    ["very broad", { frame: 1, volume: 2, shoulders: 1 }],
+    ["very slim", { frame: -1, volume: -1 }],
+    ["slim and narrow", { frame: 1, volume: -1, shoulders: -1 }],
+  ])("keeps the shoulders under the cloth on a %s body", async (_, body) => {
+    const rig = await makeRig();
+    // The whole skin: read before anything is worn, when none of it is masked.
+    rig.setWorn([]);
+    rig.setShape(resolveShapeWeights({ ...DEFAULT_HUMAN_SHAPE, ...body }, rig.manifest));
+    const skin = Float32Array.from(positions(rig, "Body"));
+    const normal = Float32Array.from((rig.parts.get("Body") as THREE.Mesh).geometry.getAttribute("normal").array);
+    for (const part of ["G_base_top", "G_tank", "G_tee"]) {
+      rig.setWorn([part]);
+      const cloth = positions(rig, part);
+      const top = bounds(cloth).max[1];
+      const near: number[] = [];
+      for (let i = 0; i < skin.length; i += 3) if (skin[i + 1] > top - 0.16) near.push(i);
+      let sunk = 0;
+      for (let v = 0; v < cloth.length; v += 3) {
+        if (cloth[v + 1] < top - 0.12) continue;
+        let best = Infinity, h = 0;
+        for (const i of near) {
+          const d = (cloth[v] - skin[i]) ** 2 + (cloth[v + 1] - skin[i + 1]) ** 2 + (cloth[v + 2] - skin[i + 2]) ** 2;
+          if (d < best) { best = d; h = i; }
+        }
+        const out = (cloth[v] - skin[h]) * normal[h] + (cloth[v + 1] - skin[h + 1]) * normal[h + 1] + (cloth[v + 2] - skin[h + 2]) * normal[h + 2];
+        // Inside means straight below the nearest skin; out in the hollow of an armpit is not.
+        if (out < -0.5 * Math.sqrt(best)) sunk++;
+      }
+      expect({ part, sunk }).toEqual({ part, sunk: 0 });
+    }
+  });
+
   it("rebuilds a garment that was put on after the body changed", async () => {
     const rig = await makeRig();
     rig.setShape({ Heavy: 1.5 });
