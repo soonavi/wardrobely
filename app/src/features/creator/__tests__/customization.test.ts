@@ -230,6 +230,7 @@ describe("mergeCustomization", () => {
     const full: Customization = {
       skinTone: "#3C2116",
       faceShape: "heart",
+      face: { blend: [0.2, 0, 0.5], sliders: { noseWidth: 0.4, age: -1 } },
       eyeColor: "#3E6FA8",
       eyeShape: "hooded",
       eyebrows: "bold",

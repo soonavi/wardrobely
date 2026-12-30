@@ -116,6 +116,11 @@ tone; `humanSurface.ts` multiplies the wearer's own back in, paints scalp
 stubble and beards in their hair colour, and does the skin and hair shading.
 `textures.py` says what each channel holds.
 
+**Face sliders** are defined once here (`faces.py`) and once in the app
+(`creator/faceFeatures.ts`), by the same keys; a test fails if they differ.
+After changing either, or a starting face, rebuild and re-photograph the
+gallery: `node preview/faces.mjs --runtime /tmp/runtime.js`.
+
 ## Layout
 
 ```
@@ -127,6 +132,7 @@ selv_avatar/
   geom.py      normals, closest-point, ray tables, girth
   glb.py       dependency-free glTF writer
   parts.py     Part / Material
+  faces.py     what each face slider does
   proxies.py   hair, brows, lashes from the system assets, and the styles made out of them
   textures.py  the JPGs
   head.py      the head in polar form: hats and the hairline

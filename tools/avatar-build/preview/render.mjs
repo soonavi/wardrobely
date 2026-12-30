@@ -68,8 +68,8 @@ const info = await page.evaluate(() => window.__info);
 if (args.verbose) console.log(JSON.stringify(info, null, 1));
 for (const shot of job.shots) {
   const report = await page.evaluate((s) => window.__shoot(s), shot);
-  const file = path.join(outDir, `${shot.name}.png`);
-  await page.locator('canvas').screenshot({ path: file });
+  const file = path.join(outDir, `${shot.name}.${args.jpg ? 'jpg' : 'png'}`);
+  await page.locator('canvas').screenshot(args.jpg ? { path: file, type: 'jpeg', quality: 82 } : { path: file });
   console.log(`${file}${report ? ' ' + JSON.stringify(report) : ''}`);
 }
 errors.forEach((e) => console.error(e));

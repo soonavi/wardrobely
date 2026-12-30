@@ -15,6 +15,7 @@ import {
   FACIAL_HAIR_STYLES,
   HAIR_STYLES,
 } from "../../../creator/customization";
+import { FACE_SLIDERS, STARTING_FACES } from "../../../creator/faceFeatures";
 import { GARMENT_TEMPLATES, templatePartName } from "../garmentTemplates";
 import { applyHumanLook, buildHumanLook } from "../humanLook";
 import { STANCE_POSE } from "../humanPose";
@@ -185,6 +186,35 @@ describe("HumanRig on the real asset", () => {
       // The heaviest case clamps; everything inside the range must land.
       if (targetBmi < 34) expect(Math.abs(predicted.bmi - targetBmi)).toBeLessThan(0.6);
       for (const v of positions(rig, "Body")) if (!Number.isFinite(v)) throw new Error("NaN in body");
+    }
+  });
+
+  it("has a shape for both ends of every face slider, and no slider-less ones", async () => {
+    const rig = await makeRig();
+    const wanted = FACE_SLIDERS.flatMap(({ key }) => [`F_${key}_lo`, `F_${key}_hi`]);
+    expect(rig.targetNames.filter((n) => n.startsWith("F_")).sort()).toEqual(wanted.sort());
+  });
+
+  it("changes the face and nothing below it when a starting face is picked", async () => {
+    const rig = await makeRig();
+    const body = rig.parts.get("Body")!;
+    const at = () => (body.geometry.getAttribute("position").array as Float32Array).slice();
+    applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION));
+    const before = at();
+    const stature = rig.statureMetres;
+    for (const { face } of STARTING_FACES.slice(1)) {
+      const { unknownTargets } = applyHumanLook(rig, buildHumanLook({ ...DEFAULT_CUSTOMIZATION, face }));
+      expect(unknownTargets).toEqual([]);
+      const after = at();
+      let head = 0, below = 0;
+      for (let i = 0; i < before.length; i += 3) {
+        const d = Math.hypot(after[i] - before[i], after[i + 1] - before[i + 1], after[i + 2] - before[i + 2]);
+        if (before[i + 1] > stature * 0.88) head = Math.max(head, d);
+        else if (before[i + 1] < stature * 0.8) below = Math.max(below, d);
+      }
+      expect(head).toBeGreaterThan(0.002);
+      expect(below).toBeLessThan(0.0005);
+      expect(Math.abs(rig.statureMetres - stature)).toBeLessThan(0.02);
     }
   });
 

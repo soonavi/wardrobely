@@ -71,6 +71,8 @@ export function shapeFromCustomization(c: Customization, m?: BodyMeasurements | 
     cup: finite(b?.chest),
     face: FACES.has(c.faceShape as FaceShapeId) ? (c.faceShape as FaceShapeId) : "oval",
     eyes: EYES.has(c.eyeShape as EyeShapeId) ? (c.eyeShape as EyeShapeId) : "almond",
+    features: c.face?.blend ?? [0, 0, 0],
+    faceSliders: c.face?.sliders ?? {},
   };
   // Real measurements, when the person has given them, beat the sliders: the
   // point of entering your height is that the avatar is then that tall.

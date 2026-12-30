@@ -12,6 +12,8 @@
  * is a one-line addition here, no UI changes required.
  */
 
+import { EMPTY_FACE, parseFaceDetail, type FaceDetail } from "./faceFeatures";
+
 /** Face silhouette — drives the head outline drawn in AvatarPreview. */
 export type FaceShape = "round" | "oval" | "square" | "heart" | "long";
 
@@ -80,6 +82,8 @@ export function bodyAdjustForType(type: BodyType, keep?: Partial<BodyAdjust>): B
 export type Customization = {
   skinTone: string;
   faceShape: FaceShape;
+  /** The face sliders, on top of `faceShape` and `eyeShape`. */
+  face: FaceDetail;
   eyeColor: string;
   eyeShape: EyeShape;
   eyebrows: EyebrowStyle;
@@ -208,6 +212,7 @@ export const ACCESSORIES: ChipOption[] = [
 export const DEFAULT_CUSTOMIZATION: Customization = {
   skinTone: SKIN_TONES[3].hex,
   faceShape: "oval",
+  face: EMPTY_FACE,
   eyeColor: EYE_COLORS[0].hex,
   eyeShape: "almond",
   eyebrows: "natural",
@@ -248,6 +253,9 @@ export function mergeCustomization(
   return {
     skinTone: typeof p.skinTone === "string" ? p.skinTone : DEFAULT_CUSTOMIZATION.skinTone,
     faceShape: p.faceShape ?? DEFAULT_CUSTOMIZATION.faceShape,
+    // Always a fresh object, and tolerant: characters saved before the face
+    // sliders have none, and later versions may store keys this one lacks.
+    face: parseFaceDetail(p.face),
     eyeColor: typeof p.eyeColor === "string" ? p.eyeColor : DEFAULT_CUSTOMIZATION.eyeColor,
     eyeShape: p.eyeShape ?? DEFAULT_CUSTOMIZATION.eyeShape,
     eyebrows: p.eyebrows ?? DEFAULT_CUSTOMIZATION.eyebrows,
