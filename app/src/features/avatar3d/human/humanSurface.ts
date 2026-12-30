@@ -10,6 +10,7 @@
 import * as THREE from "three";
 
 import type { Customization } from "../../creator/customization";
+import { BEARD_COLOR, BEARD_NORMAL, BEARD_UNIFORMS, beardStyle } from "./humanBeard";
 import type { HumanRig } from "./humanRig";
 
 /** Linear value the skin images store for "exactly the wearer's tone". Matches K in textures.py. */
@@ -143,6 +144,10 @@ const skin = (material: THREE.MeshStandardMaterial) =>
     }
   );
 
+/** Light glancing off hair picks up its colour. */
+const HAIR_SHINE = `#include <lights_physical_fragment>
+        material.specularColor = 0.012 + 0.16 * sqrt(diffuseColor.rgb) * (0.3 + dot(diffuseColor.rgb, vec3(0.6)));`;
+
 const strands = (material: THREE.MeshStandardMaterial) =>
   patch(material, "selv-strands", () => ({ uMap: { value: null }, uOn: { value: 0 } }), (shader) => {
     shader.fragmentShader = shader.fragmentShader
@@ -154,9 +159,7 @@ const strands = (material: THREE.MeshStandardMaterial) =>
           diffuseColor.a = strand.g;
         }`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 0.62;")
-      // Light glancing off hair picks up its colour.
-      .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
-        material.specularColor = 0.012 + 0.16 * sqrt(diffuseColor.rgb) * (0.3 + dot(diffuseColor.rgb, vec3(0.6)));`)
+      .replace("#include <lights_physical_fragment>", HAIR_SHINE)
       // Cards are lit by the head they lie on, whichever side of one you see.
       .replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""));
   });
@@ -167,6 +170,16 @@ const tufts = (material: THREE.MeshStandardMaterial) =>
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform sampler2D uMap; uniform float uOn;")
       .replace("#include <color_fragment>", "diffuseColor.a = uOn > 0.5 ? texture2D(uMap, vPic).g : 0.0;");
+  });
+
+const beard = (material: THREE.MeshStandardMaterial) =>
+  patch(material, "selv-beard", () => ({ uMap: { value: null }, uOn: { value: 0 }, uDensity: { value: 1 } }), (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\n" + BEARD_UNIFORMS)
+      .replace("#include <color_fragment>", BEARD_COLOR)
+      // Lit by the face it grows on, whichever side of a lock you see.
+      .replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", "") + BEARD_NORMAL)
+      .replace("#include <lights_physical_fragment>", HAIR_SHINE);
   });
 
 const iris = (material: THREE.MeshStandardMaterial) =>
@@ -217,6 +230,8 @@ export function applyHumanSurface(rig: HumanRig, surface: HumanSurface, colors: 
   const photo = textures?.get(surface.skin);
   const masks = textures?.get("skin_masks");
   const details = textures?.get("face_details");
+  // Without its picture a beard is painted on the skin, coarser.
+  const grown = Array.from(rig.parts).filter(([name, mesh]) => mesh.visible && rig.partInfo.get(name)?.kind === "beard" && textures?.get("beard"));
   for (const m of rig.materialsByRole("skin")) {
     const u = skin(m);
     u.uSkin.value = photo ?? null;
@@ -224,7 +239,9 @@ export function applyHumanSurface(rig: HumanRig, surface: HumanSurface, colors: 
     u.uOn.value = photo && masks ? 1 : 0;
     (u.uHair.value as THREE.Color).copy(colors.hair);
     (u.uBeardColor.value as THREE.Color).copy(colors.beard);
-    (u.uPaint.value as THREE.Vector4).set(surface.scalp, surface.beard, surface.goatee, surface.mustache);
+    (u.uPaint.value as THREE.Vector4).set(
+      surface.scalp, ...(grown.length ? [0, 0, 0] as const : [surface.beard, surface.goatee, surface.mustache] as const)
+    );
     // Dark skin scatters less light, and its creases read stronger.
     u.uDeep.value = surface.skin.includes("dark") ? 0.45 : 1;
     m.roughness = 0.52;
@@ -232,6 +249,18 @@ export function applyHumanSurface(rig: HumanRig, surface: HumanSurface, colors: 
   for (const m of rig.materialsByRole("iris")) set(iris(m), details);
   for (const role of ["brow", "lash"]) for (const m of rig.materialsByRole(role)) set(tufts(m), details);
   for (const [name, mesh] of rig.parts) {
+    if (rig.partInfo.get(name)?.kind === "beard") {
+      const m = mesh.material as THREE.MeshStandardMaterial;
+      const style = beardStyle(String(rig.partInfo.get(name)?.id), colors.beard);
+      const u = beard(m);
+      set(u, textures?.get("beard"));
+      u.uDensity.value = style.density;
+      m.color.copy(style.tint);
+      m.depthWrite = false;
+      m.forceSinglePass = true;
+      m.roughness = 0.62;
+      continue;
+    }
     const map = rig.partInfo.get(name)?.texture as string | undefined;
     if (!map || !mesh.visible) continue;
     const m = mesh.material as THREE.MeshStandardMaterial;

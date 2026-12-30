@@ -168,6 +168,32 @@ def knot(p: Proxy, ctx) -> None:
     p.quad_uvs = np.concatenate([p.quad_uvs[keep], np.stack([uv(i, j), uv(i, j + 1), uv(i + 1, j + 1), uv(i + 1, j)], axis=1)])
 
 
+def tufts_as_shell(p: Proxy) -> np.ndarray:
+    """Weld ids that light loose tufts as the shell of hair they stick out of.
+
+    Half the afro's tufts are mirror images, wound inside out, and each lit by
+    its own flat card they show as bands. Turns those round; call after split().
+    """
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import connected_components
+    from scipy.spatial import cKDTree
+
+    q, V, n = p.quads, p.V, len(p.V)
+    e = np.concatenate([q[:, [k, (k + 1) % 4]] for k in range(4)])
+    _, label = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
+    size = np.bincount(label)
+    loose = size[label] < 0.25 * size.max()
+    shell = np.nonzero(~loose)[0]
+    near = np.arange(n)
+    near[loose] = shell[cKDTree(V[shell]).query(V[loose])[1]]
+    out = V - V[shell].mean(axis=0)
+    t = p.weld[p.tris]
+    facing = np.einsum("ij,ij->i", np.cross(V[t[:, 1]] - V[t[:, 0]], V[t[:, 2]] - V[t[:, 0]]), out[t[:, 0]])
+    turn = loose[t[:, 0]] & (facing < 0)
+    p.tris[turn] = p.tris[turn][:, ::-1]
+    return near[p.weld]
+
+
 def shape_hair(p: Proxy, style: str, ctx) -> None:
     """Styles the source set lacks, made from the nearest one it has."""
     V = p.V
@@ -228,8 +254,9 @@ def hair_parts(ctx) -> list[Part]:
             knot(p, ctx)
         shape_hair(p, style, ctx)
         p.split()
+        weld = tufts_as_shell(p) if style == "afro" else p.weld
         out.append(Part(
-            name=f"Hair_{style}", positions=p.P, tris=p.tris, uvs=p.uv, weld=p.weld,
+            name=f"Hair_{style}", positions=p.P, tris=p.tris, uvs=p.uv, weld=weld,
             material=Material(f"Hair_{style}", color=(0.2, 0.13, 0.09, 1), roughness=0.5, double_sided=True, role="hair"),
             kind="hair", bind_surface="head", visible=(style == "short"),
             meta={"id": style, "offset": "world", "texture": f"hair_{source}"},

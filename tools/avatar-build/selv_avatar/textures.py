@@ -11,6 +11,7 @@ travels as a colour channel.
 * `skin_masks.jpg` - R scalp hair (and, on the lip, the mustache), G full beard, B goatee.
 * `hair_<name>.jpg` - R strand brightness, G opacity.
 * `face_details.jpg` - lashes, iris and brows in tiles; same channels.
+* `beard.jpg` - drawn, not photographed; see `beard_texture.py`.
 """
 from __future__ import annotations
 
@@ -20,6 +21,7 @@ import numpy as np
 from PIL import Image
 from scipy import ndimage as ndi
 
+from .beard_texture import paint as paint_beard
 from .proxies import BROWS, DETAIL_TILES, HAIR, cc0_folder
 
 K = 0.3  # must match SKIN_K in the app's humanSurface.ts
@@ -168,13 +170,7 @@ def build(ctx, body, out: str) -> dict[str, int]:
 
     # ---- hair
     for source in sorted(set(HAIR.values())):
-        folder = cc0_folder(sysdir, "hair", source)
-        png = next(f for f in sorted(os.listdir(folder)) if f.endswith("_diffuse.png"))
-        rgba = np.asarray(Image.open(os.path.join(folder, png)).convert("RGBA"), dtype=np.float32) / 255.0
-        img = strands(rgba, 1024)
-        if source == "afro01":  # drawn for black hair; the full range turns blond curls to straw
-            img[..., 0] = 0.5 + 0.55 * (img[..., 0] - 0.5)
-        save(os.path.join(out, f"hair_{source}.jpg"), img, 84)
+        save(os.path.join(out, f"hair_{source}.jpg"), hair_image(sysdir, source), 84)
 
     # ---- lashes, brows, iris
     N = 1024
@@ -199,10 +195,29 @@ def build(ctx, body, out: str) -> dict[str, int]:
     mid = np.median(iris[(rad > 0.45) & (rad < 0.8)])
     put("iris", np.repeat(enc(iris / mid * 0.45)[..., None], 3, axis=2))
     save(os.path.join(out, "face_details.jpg"), sheet, 88)
+    paint_beard(ctx, os.path.join(out, "beard.jpg"))
     return {f: os.path.getsize(os.path.join(out, f)) for f in sorted(os.listdir(out)) if f.endswith(".jpg")}
 
 
 IRIS = (722, 306, 122)  # centre and radius in the 1024px eye image
+
+
+# a web address is written in one corner of each hair image, where no hair is mapped
+SIGNED = {"afro01": (0, 0), "bob02": (0, 0), "braid01": (0, 0), "ponytail01": (854, 0),
+          "long01": (854, 984), "short02": (854, 984), "short03": (854, 984)}
+
+
+def hair_image(sysdir, source):
+    folder = cc0_folder(sysdir, "hair", source)
+    png = next(f for f in sorted(os.listdir(folder)) if f.endswith("_diffuse.png"))
+    rgba = np.asarray(Image.open(os.path.join(folder, png)).convert("RGBA"), dtype=np.float32) / 255.0
+    img = strands(rgba, 1024)
+    x, y = SIGNED[source]
+    corner = img[y:y + 40, x:x + 170]
+    corner[:] = np.median(corner, axis=(0, 1))
+    if source == "afro01":  # drawn for black hair; the full range turns blond curls to straw
+        img[..., 0] = 0.5 + 0.55 * (img[..., 0] - 0.5)
+    return img
 
 
 def strands(rgba, size):

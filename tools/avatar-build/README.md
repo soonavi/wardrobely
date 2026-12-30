@@ -54,7 +54,7 @@ file in it says "explicitly released as CC0 in september 2020", and
 same files from a Linux distribution's `makehuman-data` package**: that copy is
 labelled AGPL.
 
-Beards, buzz cuts, the bun, glasses, earrings and every garment are **generated
+Beards (and their picture), buzz cuts, the bun, glasses, earrings and every garment are **generated
 by this code**. No clothing asset is licensed in.
 
 ### The "non-commercial assets" question, answered
@@ -92,7 +92,7 @@ Native): the JPGs sit beside it and `useHumanTextures.ts` loads them.
 | `Body` | 14.5k-vertex skinned body, 33 named morph targets | being it |
 | `Guide` (hidden) | MakeHuman's clothing/hair/eye helper surfaces | same targets |
 | `Sclera_*`, `Iris_*`, `Lashes`, `Brows_<style>` | face detail | surface binding |
-| `Hair_<style>` ×10, `Acc_glasses`, `Acc_earrings` | creator options | surface binding |
+| `Hair_<style>` ×10, `Beard_<style>` ×4, `Acc_glasses`, `Acc_earrings` | creator options | surface binding |
 | `G_<template>` ×22, `G_base_top`, `G_base_bottom` | garments and the base layer | surface binding |
 | 53 joints, one skin | `game_engine` rig, identity rest rotations | joint deltas in the manifest |
 
@@ -113,8 +113,16 @@ target plus an `X_*` cross term, which reproduces MakeHuman's bilinear
 
 **Skin photos are stored relative to a skin tone**, so four photos serve every
 tone; `humanSurface.ts` multiplies the wearer's own back in, paints scalp
-stubble and beards in their hair colour, and does the skin and hair shading.
+stubble in their hair colour, and does the skin and hair shading.
 `textures.py` says what each channel holds.
+
+**Beards** are a thin layer over the skin with short hairs drawn on it, plus
+(all but stubble) loose locks bound to the head at their roots, so they follow
+every face slider. `beard.jpg` is drawn on the same head by
+`python -m selv_avatar.beard_texture --data <mpfb2> --out ../../app/assets/avatar/beard.jpg`;
+redraw it when `beards.py:area`, `growth` or `Unroll` change. If that image
+fails to load, `humanSurface.ts` paints the beard on the skin from
+`skin_masks.jpg` instead.
 
 **Face sliders** are defined once here (`faces.py`) and once in the app
 (`creator/faceFeatures.ts`), by the same keys; a test fails if they differ.
@@ -138,7 +146,9 @@ selv_avatar/
   head.py      the head in polar form: hats and the hairline
   cloth.py     clip / subdivide / smooth / hang
   garments.py  the 22 templates and the base layer
-  extras.py    glasses, earrings, beard outlines
+  extras.py    glasses, earrings, landmarks of the lower face, the painted fallback's outlines
+  beards.py    where beards grow, which way, and their loose locks
+  beard_texture.py  draws beard.jpg
   accessories.py  wardrobe accessories: hats, bags, belt, scarf, necklace, watch
   build.py     assemble and write
 preview/       headless three.js renderer that runs the app's own runtime
