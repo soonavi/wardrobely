@@ -485,6 +485,12 @@ export class HumanRig {
     return { positions, arm, arms: left[0][0] >= 0 ? { plus: left, minus: right } : { plus: right, minus: left } };
   }
 
+  /** Where a joint is on the neutral, unposed body the garments were cut on. */
+  restJoint(bone: string): [number, number, number] {
+    const i = Math.max(this.manifest.joints.indexOf(bone), 0) * 3;
+    return [this.joints0[i], this.joints0[i + 1], this.joints0[i + 2]];
+  }
+
   /** Names of every shape target in the asset. */
   get targetNames(): string[] {
     return Array.from(this.targets.keys());

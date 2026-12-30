@@ -124,6 +124,12 @@ tone; `humanSurface.ts` multiplies the wearer's own back in, paints scalp
 stubble and beards in their hair colour, and does the skin and hair shading.
 `textures.py` says what each channel holds.
 
+**Cloth is drawn at runtime,** in centimetres, from the garment's shape and not
+its UVs: `fabricChoice.ts` reads the cloth off the name, `fabricLibrary.ts` says
+how each looks, `fabricSurface.ts` draws it over the garment's colour, photo and
+detail map. The tiles come from `tools/fabric-maps`; sources are in
+`app/assets/avatar/CREDITS.md`.
+
 **Face sliders** are defined once here (`faces.py`) and once in the app
 (`creator/faceFeatures.ts`), by the same keys; a test fails if they differ.
 After changing either, or a starting face, rebuild and re-photograph the

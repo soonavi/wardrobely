@@ -12,6 +12,7 @@ import type { Customization } from "../../creator/customization";
 import type { EquippedGarments, GarmentVisual } from "../CharacterAvatar";
 import { applyGarmentDetail } from "./garmentDetail";
 import { planPhoto } from "./garmentPhoto";
+import { applyBaseFabric, applyFabric } from "./fabricSurface";
 import { applyGarmentPhoto, clearGarmentPhoto, setGarmentOpen } from "./garmentPhotoGpu";
 import { pickGarmentTemplate, templatePartName, TEMPLATE_INFO, type GarmentTemplateId } from "./garmentTemplates";
 import type { HumanRig } from "./humanRig";
@@ -24,7 +25,7 @@ export type BodyMeasurements = { heightCm?: number | null; weightKg?: number | n
 /** What the mesh avatar can wear beyond the legacy slots: outerwear, and several accessories. */
 export type HumanEquipped = Omit<EquippedGarments, "accessory"> & { outer?: GarmentVisual; accessories?: GarmentVisual[] };
 
-export type WornGarment = { part: string; template: GarmentTemplateId; color: string; slot: string; photoUrl?: string; open?: boolean };
+export type WornGarment = { part: string; template: GarmentTemplateId; color: string; slot: string; name?: string | null; photoUrl?: string; open?: boolean };
 
 export type HumanLook = {
   /** Names of every optional part to show. */
@@ -121,7 +122,7 @@ export function buildHumanLook(
     if (covers === "legs") legsCovered = true;
     const part = templatePartName(template);
     if (garments.some((g) => g.part === part)) return;
-    garments.push({ part, template, color: visual.color, slot, photoUrl: visual.textureUrl, open });
+    garments.push({ part, template, color: visual.color, slot, name: visual.name ?? null, photoUrl: visual.textureUrl, open });
   };
   add("bottom", equipped?.bottom);
   add("top", equipped?.top);
@@ -195,7 +196,9 @@ export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentP
     const plan = photo && planPhoto(photo.analysis, TEMPLATE_INFO[g.template].covers);
     if (!photo || !plan || !applyGarmentPhoto(rig, g.part, photo.texture, photo.analysis, plan)) clearGarmentPhoto(mesh);
     setGarmentOpen(rig, g.part, g.open ?? false);
+    applyFabric(rig, g, textures);
   }
+  applyBaseFabric(rig, look.worn, textures);
   applyGarmentDetail(rig, textures);
   for (const mesh of rig.parts.values()) {
     const { transparent, alphaTest } = mesh.material as THREE.Material;

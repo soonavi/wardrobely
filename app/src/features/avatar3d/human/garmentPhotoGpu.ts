@@ -132,6 +132,11 @@ function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
   return uniforms;
 }
 
+/** Whether a garment is showing its own photo just now. */
+export function wearsPhoto(material: THREE.Material): boolean {
+  return ((material.userData.photo as PhotoUniforms | undefined)?.uOn.value ?? 0) > 0.5;
+}
+
 export function clearGarmentPhoto(mesh: THREE.Mesh): void {
   const material = mesh.material as THREE.MeshStandardMaterial;
   const uniforms = material.userData.photo as PhotoUniforms | undefined;
