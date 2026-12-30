@@ -58,11 +58,13 @@ export function texturesFor(rig: HumanRig, surface: HumanSurface, worn: readonly
 /** Settings an image needs before its first upload. */
 export function prepareTexture(name: HumanTextureName, texture: THREE.Texture): void {
   texture.colorSpace = /^skin_(light|dark)/.test(name) ? THREE.SRGBColorSpace : THREE.NoColorSpace;
-  texture.wrapS = texture.wrapT = THREE.ClampToEdgeWrapping;
+  // Cloth is a tile; everything else is a sheet.
+  const tiled = name.startsWith("fabric_");
+  texture.wrapS = texture.wrapT = tiled ? THREE.RepeatWrapping : THREE.ClampToEdgeWrapping;
   texture.generateMipmaps = true;
   texture.minFilter = THREE.LinearMipmapLinearFilter;
   texture.magFilter = THREE.LinearFilter;
-  texture.anisotropy = 4;
+  texture.anisotropy = tiled ? 8 : 4;
   texture.needsUpdate = true;
 }
 

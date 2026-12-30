@@ -21,6 +21,7 @@ import { preloadGltf, useGltfScene } from "../gltf/gltfSource";
 import { useFrame } from "../r3f";
 import { HUMAN_AVATAR_SOURCE } from "./humanAsset";
 import { applyHumanLook, buildHumanLook, type BodyMeasurements, type HumanEquipped } from "./humanLook";
+import { wornFabricTextures } from "./fabricSurface";
 import { texturesFor } from "./humanSurface";
 import { applyIdle, stanceFor } from "./humanPose";
 import { HumanRig } from "./humanRig";
@@ -71,7 +72,7 @@ function HumanMesh({ customization, equipped, animate = true, measurements, onRe
 
   const photos = useGarmentPhotos(look.garments.flatMap((g) => g.photoUrl ?? []));
 
-  const textures = useHumanTextures(texturesFor(rig, look.surface, look.worn));
+  const textures = useHumanTextures([...texturesFor(rig, look.surface, look.worn), ...wornFabricTextures(look)]);
 
   const readyRef = useRef(onReady);
   readyRef.current = onReady;

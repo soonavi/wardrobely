@@ -90,7 +90,7 @@ const KEY = "selv-garment-photo";
  * then switched with `uOn`: toggling between two programs instead loses these
  * uniforms, because three only collects them the first time a program compiles.
  */
-function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
+export function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
   const existing = material.userData.photo as PhotoUniforms | undefined;
   if (existing) return existing;
   const uniforms: PhotoUniforms = {
