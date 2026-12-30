@@ -17,7 +17,8 @@ import * as THREE from "three";
 
 import { chooseFabric, type FabricChoice } from "./fabricChoice";
 import { FABRIC_LIBRARY, RUMPLE_MAP, fabricTextures } from "./fabricLibrary";
-import { photoUniforms } from "./garmentPhotoGpu";
+import { detailFor, patchMaterial, type PatchUniforms } from "./garmentDetail";
+import { wearsPhoto } from "./garmentPhotoGpu";
 import type { HumanLook, WornGarment } from "./humanLook";
 import type { HumanRig } from "./humanRig";
 import type { HumanTextures } from "./humanSurface";
@@ -57,7 +58,7 @@ export function denimWearAt(p: Vec3, leg: LegJoints): number {
   );
 }
 
-type FabricUniforms = {
+type FabricUniforms = PatchUniforms & {
   uWeave: { value: THREE.Texture | null };
   uRumple: { value: THREE.Texture | null };
   /** Which of the two images have arrived. */
@@ -126,13 +127,20 @@ const DYE = `
 {
   clothDx = dFdx(vCut); clothDy = dFdy(vCut);
   layAll();
-  if (uDenim > 0.5) {
+  float cloth = 1.0;
+  #ifdef USE_COLOR_ALPHA
+    cloth = vColor.a; // Soles, zips and buttons are not cloth.
+  #endif
+  clothTilt *= cloth; creaseTilt *= cloth; clothLight *= cloth; clothBlotch *= cloth;
+  if (uDenim > 0.5 && cloth > 0.5) {
     // Indigo sits on the surface: it rubs off where cloth is rubbed, and never reached the cross threads.
     float pale = clamp(uDye.w * (vGrain.y * (0.92 + 0.35 * clothBlotch) + 0.1), 0.0, 0.8);
     float thread = smoothstep(0.12, 0.75, clothLight) * (0.30 + 0.3 * pale);
     // Black and dark dyes fade towards themselves; a pale cloth has no paler thread to show.
     float depth = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
     vec3 under = mix(max(uWeft, diffuseColor.rgb), diffuseColor.rgb, smoothstep(0.35, 0.7, depth));
+    under *= mix(vec3(1.0), diffuseColor.rgb / max(max(diffuseColor.r, diffuseColor.g), max(diffuseColor.b, 0.01)), 0.3);
+    under = max(under, diffuseColor.rgb);
     under = mix(diffuseColor.rgb, under, 0.45 + 0.55 * smoothstep(0.01, 0.09, depth));
     diffuseColor.rgb = mix(diffuseColor.rgb * 0.94, under, clamp(pale * 0.5 + thread, 0.0, 0.85));
   }
@@ -160,40 +168,29 @@ const FUZZ = `
 }
 `;
 
-/** Add cloth to a material, on top of any shader edits it already has. Once; afterwards only uniforms change. */
+/** Add cloth to a material. Once; afterwards only uniforms change. */
 function fabricUniforms(material: THREE.MeshStandardMaterial): FabricUniforms {
-  const known = material.userData.fabric as FabricUniforms | undefined;
-  if (known) return known;
-  // The photo's edit replaces whatever was there, so it has to go in first.
-  photoUniforms(material);
-  const uniforms: FabricUniforms = {
+  const make = (): FabricUniforms => ({
     uWeave: { value: null }, uRumple: { value: null }, uHas: { value: new THREE.Vector2() },
     uLay: { value: new THREE.Vector4(1, 1, 0, 0) }, uDye: { value: new THREE.Vector4(0, 0, 1, 0) },
     uFuzz: { value: new THREE.Vector2(0, 3) }, uArm: { value: new THREE.Vector4(1, 0, 0, 0) },
     uWeft: { value: new THREE.Color() }, uDenim: { value: 0 },
-  };
-  material.userData.fabric = uniforms;
-  const before = material.onBeforeCompile;
-  const key = material.customProgramCacheKey();
-  material.onBeforeCompile = (shader, renderer) => {
-    before.call(material, shader, renderer);
-    Object.assign(shader.uniforms, uniforms);
-    const edit = (source: string, name: string, make: (chunk: string) => string) => source.replace(`#include <${name}>`, () => make(`#include <${name}>`));
+  });
+  return patchMaterial(material, "selv-fabric", make, (shader) => {
+    const after = (source: string, chunk: string, glsl: string) => source.replace(`#include <${chunk}>`, (line) => `${line}\n${glsl}`);
     let v = shader.vertexShader;
-    v = edit(v, "common", (c) => `${c}\nattribute vec2 aGrain; varying vec3 vCut; varying vec3 vCutN; varying vec2 vGrain;`);
-    v = edit(v, "begin_vertex", (c) => `${c}\nvCut = position; vCutN = normal; vGrain = aGrain;`);
+    v = after(v, "common", "attribute vec2 aGrain; varying vec3 vCut; varying vec3 vCutN; varying vec2 vGrain;");
+    v = after(v, "begin_vertex", "vCut = position; vCutN = normal; vGrain = aGrain;");
     shader.vertexShader = v;
     let f = shader.fragmentShader;
-    f = edit(f, "common", (c) => `${c}\n${HEADER}`);
-    f = edit(f, "roughnessmap_fragment", (c) => `${DYE}\n${c}`);
-    f = edit(f, "normal_fragment_maps", (c) => `${c}\n${RELIEF}`);
-    f = edit(f, "lights_physical_fragment", (c) => `${c}\nmaterial.specularColor *= mix(uDye.z, 1.0, metalnessFactor);`);
-    f = edit(f, "lights_fragment_end", (c) => `${c}\n${FUZZ}`);
+    f = after(f, "common", HEADER);
+    // Once colour, photo and folds have all been settled.
+    f = after(f, "alphahash_fragment", DYE);
+    f = after(f, "normal_fragment_maps", RELIEF);
+    f = after(f, "lights_physical_fragment", "material.specularColor *= mix(uDye.z, 1.0, metalnessFactor);");
+    f = after(f, "lights_fragment_end", FUZZ);
     shader.fragmentShader = f;
-  };
-  material.customProgramCacheKey = () => `${key}+selv-fabric`;
-  material.needsUpdate = true;
-  return uniforms;
+  }) as FabricUniforms;
 }
 
 /** Per vertex: how much it is sleeve, and how much jeans wear there. */
@@ -218,13 +215,17 @@ function lay(rig: HumanRig, part: string, mesh: THREE.Mesh, choice: FabricChoice
   const material = mesh.material as THREE.MeshStandardMaterial;
   grainOf(rig, part, mesh, legs);
   const u = fabricUniforms(material);
-  const photo = photoUniforms(material).uOn.value > 0.5;
+  const photo = wearsPhoto(material);
+  // Shoes are held in shape by the foot, and a modelled garment brings its own folds.
+  const stiff = rig.partInfo.get(part)?.slot === "shoes";
+  const detail = detailFor(rig, part);
+  const folded = !!detail && !!textures?.get(detail.map);
   const weave = (f.map && textures?.get(f.map)) || null;
   const rumple = textures?.get(RUMPLE_MAP) ?? null;
   u.uWeave.value = weave;
   u.uRumple.value = rumple;
   u.uHas.value.set(weave ? 1 : 0, rumple ? 1 : 0);
-  u.uLay.value.set(1 / f.tile, 1 / f.rumpleTile, f.relief, f.rumple);
+  u.uLay.value.set(1 / f.tile, 1 / f.rumpleTile, f.relief, f.rumple * (folded || stiff ? 0.45 : 1));
   // A photo already shows its cloth's lights and darks, and its fade.
   u.uDye.value.set(f.light * (photo ? 0.4 : 1), photo ? 0 : f.blotch, f.specular, choice.wear);
   u.uFuzz.value.set(f.sheen, 1 + 3 * (1 - f.sheenRoughness));

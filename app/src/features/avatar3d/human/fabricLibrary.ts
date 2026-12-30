@@ -53,7 +53,7 @@ export const FABRIC_LIBRARY: Record<FabricId, Fabric> = {
   twill: { ...cloth, map: "fabric_twill", tile: 0.13, relief: 0.09, light: 1, roughness: 0.86, sheen: 0.15, rumple: 0.12, rumpleTile: 0.6 },
   suiting: { ...cloth, map: "fabric_twill", tile: 0.13, relief: 0.07, light: 1.1, roughness: 0.8, sheen: 0.25, rumple: 0.06, rumpleTile: 0.8, blotch: 0.02 },
   nylon: { ...cloth, map: "fabric_nylon", tile: 0.13, relief: 0.09, light: 0.8, roughness: 0.6, specular: 0.6, sheen: 0.1, rumple: 0.17, rumpleTile: 0.3, blotch: 0 },
-  stretch: { ...cloth, map: "fabric_nylon", tile: 0.13, relief: 0.05, light: 0.8, roughness: 0.62, specular: 0.45, sheen: 0.2, rumple: 0.03, rumpleTile: 0.4, blotch: 0 },
+  stretch: { ...cloth, map: "fabric_nylon", tile: 0.13, relief: 0.05, light: 0.5, roughness: 0.62, specular: 0.45, sheen: 0.2, rumple: 0.012, rumpleTile: 0.4, blotch: 0 },
   mesh: { ...cloth, map: "fabric_pique", tile: 0.08, relief: 0.22, light: 2.5, roughness: 0.85, sheen: 0.2, rumple: 0.02 },
   wool: { ...cloth, map: "fabric_wool", tile: 0.18, relief: 0.17, light: 1.8, roughness: 0.96, sheen: 0.55, sheenRoughness: 0.7, rumple: 0.07, rumpleTile: 0.8, blotch: 0.06 },
   tweed: { ...cloth, map: "fabric_tweed", tile: 0.27, relief: 0.17, light: 1.2, roughness: 0.95, sheen: 0.4, rumple: 0.06, rumpleTile: 0.8 },
@@ -70,7 +70,7 @@ export const FABRIC_LIBRARY: Record<FabricId, Fabric> = {
   pique: { ...cloth, map: "fabric_pique", tile: 0.09, relief: 0.14, light: 1.5, sheen: 0.2 },
   felt: { ...cloth, map: "fabric_suede", tile: 0.15, relief: 0.1, light: 0.6, sheen: 0.5, rumple: 0.02 },
   straw: { ...cloth, map: "fabric_canvas", tile: 0.5, relief: 0.4, light: 1.4, roughness: 0.7, sheen: 0, rumple: 0 },
-  metal: { ...cloth, map: null, tile: 1, relief: 0, light: 0, roughness: 0.26, specular: 1, sheen: 0, rumple: 0, blotch: 0, metalness: 1 },
+  metal: { ...cloth, map: null, tile: 1, relief: 0, light: 0, roughness: 0.32, specular: 1, sheen: 0, rumple: 0, blotch: 0, metalness: 0.5 },
   plastic: { ...cloth, map: null, tile: 1, relief: 0, light: 0, roughness: 0.22, specular: 1, sheen: 0, rumple: 0, blotch: 0 },
   rubber: { ...cloth, map: null, tile: 1, relief: 0, light: 0, roughness: 0.6, specular: 0.8, sheen: 0, rumple: 0.02, blotch: 0.03 },
 };

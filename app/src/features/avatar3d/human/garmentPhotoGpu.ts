@@ -9,6 +9,7 @@
 import * as THREE from "three";
 
 import { analyzePhoto, fitPhotoToMesh, openFrontDistance, type PhotoAnalysis, type PhotoPlan } from "./garmentPhoto";
+import { patchMaterial } from "./garmentDetail";
 import type { HumanRig } from "./humanRig";
 
 const SIZE = 96;
@@ -90,7 +91,7 @@ const KEY = "selv-garment-photo";
  * then switched with `uOn`: toggling between two programs instead loses these
  * uniforms, because three only collects them the first time a program compiles.
  */
-export function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
+function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
   const existing = material.userData.photo as PhotoUniforms | undefined;
   if (existing) return existing;
   const uniforms: PhotoUniforms = {
@@ -102,8 +103,7 @@ export function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUnifor
     uOpen: { value: 0 },
   };
   material.userData.photo = uniforms;
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+  patchMaterial(material, KEY, () => uniforms, (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
         attribute vec2 aPhotoUv; attribute vec2 aSleeveUv; attribute vec3 aPhotoMix; attribute float aOpen; varying float vOpen;
@@ -127,10 +127,13 @@ export function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUnifor
           vec3 arms = mix(uSleeve, cloth.rgb, cloth.a * uAllOver);
           diffuseColor.rgb = mix(trunk, arms, smoothstep(0.4, 0.6, vPhotoMix.x));
         }`);
-  };
-  material.customProgramCacheKey = () => KEY;
-  material.needsUpdate = true;
+  });
   return uniforms;
+}
+
+/** Whether a garment is showing its own photo just now. */
+export function wearsPhoto(material: THREE.Material): boolean {
+  return ((material.userData.photo as PhotoUniforms | undefined)?.uOn.value ?? 0) > 0.5;
 }
 
 export function clearGarmentPhoto(mesh: THREE.Mesh): void {
