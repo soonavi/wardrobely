@@ -72,6 +72,15 @@ class Context:
             return (np.abs(c[:, 0]) < 0.24) & (c[:, 1] > waist) & (c[:, 1] < top)
         return np.concatenate([tris[~chest(tris)], tights[chest(tights)]])
 
+    def hang_tris(self) -> np.ndarray:
+        """What a skirt or dress follows: the tights past the hem of any top, then
+        MakeHuman's skirt surface, which changes shape as one piece where two
+        legs would pull it two ways."""
+        tris = self.drape_tris()
+        skirt = self.group_tris("helper-skirt")
+        hip = 0.482 * self.basis.metrics.stature
+        return np.concatenate([tris[self.P0[tris][:, :, 1].min(axis=1) > hip], skirt[self.P0[skirt][:, :, 1].max(axis=1) < hip + 0.03]])
+
     def surface(self, name: str) -> geom.TriMesh:
         if name not in self._surfaces:
             tris = {
@@ -83,6 +92,7 @@ class Context:
                 "hair": lambda: np.concatenate([self.head_tris(), self.group_tris("helper-hair")]),
                 "drape": self.drape_tris,
                 "vest": self.vest_tris,
+                "hang": self.hang_tris,
                 "eye_l": lambda: self.group_tris("helper-l-eye"),
                 "eye_r": lambda: self.group_tris("helper-r-eye"),
             }[name]()

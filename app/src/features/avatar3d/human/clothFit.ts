@@ -133,9 +133,25 @@ export function findSkin(cloth: Float32Array, bound: (vertex: number) => number,
   return { under, gap };
 }
 
-/** Lift cloth that has sunk into the skin back out of it. Returns whether anything moved. */
-export function clearSkin(cloth: Float32Array, index: ArrayLike<number>, { at, normal }: Layer, mesh: SkinMesh, { under, gap }: SkinContact): boolean {
+/** For each vertex, the first one at the same place: where pattern pieces meet, cloth has several. */
+export type Seams = { first: Uint32Array; index: Uint32Array };
+
+export function closeSeams(index: ArrayLike<number>, weld: ArrayLike<number>): Seams {
+  const seen = new Map<number, number>();
+  const first = Uint32Array.from(weld, (id, v) => {
+    if (!seen.has(id)) seen.set(id, v);
+    return seen.get(id)!;
+  });
+  return { first, index: Uint32Array.from(index, (v) => first[v]) };
+}
+
+/**
+ * Lift cloth that has sunk into the skin back out of it. Returns whether
+ * anything moved. With `seams`, both sides of a seam move as one.
+ */
+export function clearSkin(cloth: Float32Array, index: ArrayLike<number>, { at, normal }: Layer, mesh: SkinMesh, { under, gap }: SkinContact, seams?: Seams | null): boolean {
   let moved = false;
+  const first = seams?.first;
   // A lift can carry a vertex to skin that faces another way; a few settle it.
   for (let pass = 0; pass < 4; pass++) {
     let push: Float32Array | null = null;
@@ -147,12 +163,17 @@ export function clearSkin(cloth: Float32Array, index: ArrayLike<number>, { at, n
       const short = gap[v] - ((x - at[h]) * nx + (y - at[h + 1]) * ny + (z - at[h + 2]) * nz);
       if (short <= 1e-4) continue;
       push ??= new Float32Array(cloth.length);
-      push[v * 3] = nx * short; push[v * 3 + 1] = ny * short; push[v * 3 + 2] = nz * short;
+      const to = (first ? first[v] : v) * 3;
+      if (first && push[to] ** 2 + push[to + 1] ** 2 + push[to + 2] ** 2 >= short * short) continue;
+      push[to] = nx * short; push[to + 1] = ny * short; push[to + 2] = nz * short;
     }
     if (!push) break;
     moved = true;
-    const shared = shareWithNeighbours(push, index, 4);
-    for (let i = 0; i < cloth.length; i++) cloth[i] += shared[i];
+    const shared = shareWithNeighbours(push, seams?.index ?? index, 4);
+    for (let v = 0; v < gap.length; v++) {
+      const from = (first ? first[v] : v) * 3;
+      for (let k = 0; k < 3; k++) cloth[v * 3 + k] += shared[from + k];
+    }
   }
   return moved;
 }

@@ -17,6 +17,7 @@ import numpy as np
 from scipy.spatial import cKDTree
 
 from . import geom, tops
+from .bottoms import tailored
 from .cloth import Cloth, clip, hang, merge, planar_uv, push_out, smooth, subdivide
 from .parts import Material, Part
 
@@ -233,80 +234,13 @@ def shoe_sole(c: Cloth, thickness: float, rim: float = 0.004) -> np.ndarray:
 # --------------------------------------------------------------------------
 # templates
 # --------------------------------------------------------------------------
-def _bottoms(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
-    out = {}
-    waist = suit.y_waist - 0.03
-
-    def make(name, leg, ease, loose, start, label, taper=0.02, relax=3):
-        c = finish(suit, cut_bottom(suit, waist, leg), ease, relax=relax)
-        if loose > 0:
-            drape_legs(suit, c, loose, start, taper=taper)
-            smooth(c, iterations=4, lam=0.45)
-            push_out(c, suit.body, ease * 0.9)
-        out[name] = (c, {"slot": "bottom", "label": label, "layer": 1, "cut": {"waist": waist, "leg": leg}})
-
-    make("leggings", 1.97, 0.0045, 0.0, 0.0, "Leggings")
-    make("jeans", 1.97, 0.008, 0.55, 1.0, "Jeans", relax=5)
-    make("trousers", 2.0, 0.012, 0.95, 0.35, "Wide trousers", taper=0.0, relax=10)
-    make("shorts", 0.5, 0.013, 0.9, 0.12, "Shorts", taper=0.0, relax=8)
-
-    for name, hem, label in (("skirt_mini", suit.y_crotch - 0.10, "Mini skirt"),
-                             ("skirt_midi", suit.y_knee - 0.10, "Midi skirt"),
-                             ("skirt_maxi", suit.y_ankle + 0.06, "Maxi skirt")):
-        c = cut_skirt(suit, waist, hem)
-        c = subdivide(c)
-        smooth(c, iterations=2, lam=0.5)
-        c.V = c.V + c.normals() * 0.006
-        push_out(c, suit.body, 0.006)
-        out[name] = (c, {"slot": "bottom", "label": label, "layer": 1, "skirt": True,
-                        "cut": {"waist": waist, "hem": hem}})
-    return out
-
-
-def _dresses(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
-    out = {}
-    skirt_top = float(suit.skirt.V[:, 1].max())
-
-    def skirted(name, hem, sleeve, neck, ease, loose, label, slot, layer, relax=4):
-        # The bodice runs a few centimetres past the top of the skirt helper and
-        # sits just outside it, so the two read as one garment with no waist gap.
-        bodice = finish(suit, cut_top(suit, skirt_top - 0.05, sleeve, neck), ease, arm_ease=1.2, relax=relax)
-        skirt = subdivide(cut_skirt(suit, skirt_top + 1.0, hem))
-        smooth(skirt, iterations=2, lam=0.5)
-        skirt.V = skirt.V + skirt.normals() * (ease * 0.7)
-        c = merge([bodice, skirt])
-        # one hang over the merged cloth: the skirt inherits the bodice's width
-        drape_torso(suit, c, loose, taper=0.03)
-        smooth(c, iterations=5, lam=0.45)
-        push_out(c, suit.body, ease * 0.7)
-        out[name] = (c, {"slot": slot, "label": label, "layer": layer, "skirt": True,
-                         "cut": {"hem": hem, "sleeve": sleeve, "neck": neck}, "seam": (skirt_top - 0.09, skirt_top + 0.05)})
-
-    skirted("dress_mini", suit.y_crotch - 0.12, None, "scoop", 0.010, 0.35, "Mini dress", "dress", 2)
-    skirted("dress_midi", suit.y_knee - 0.10, 0.5, "scoop", 0.010, 0.35, "Midi dress", "dress", 2)
-    skirted("dress_maxi", suit.y_ankle + 0.06, None, "scoop", 0.010, 0.35, "Maxi dress", "dress", 2)
-    return out
-
-
-def _shoes(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
-    out = {}
-    for name, top, ease, sole, label in (("sneakers", 1.86, 0.007, 0.016, "Sneakers"),
-                                         ("boots", 1.42, 0.009, 0.02, "Boots"),
-                                         ("flats", 1.99, 0.004, 0.006, "Flats")):
-        # heavy relaxation melts the sock's toes into a shoe's rounded last
-        c = finish(suit, cut_shoe(suit, top), ease, relax=18)
-        c.attrs["tint"] = shoe_sole(c, sole)
-        out[name] = (c, {"slot": "shoes", "label": label, "layer": 2, "sole": sole})
-    return out
-
-
 def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     """The always-on base layer. The body underneath is anatomically shaped;
     this is what makes the avatar presentable with nothing else equipped."""
     top = tops.base_top(suit, suit.y_underbust - 0.045)
     bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, min_gap=0.003)
     return {
-        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "skin": True, "relax": [top.chest, 24]}),
+        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "vest": True, "relax": [top.chest, 24]}),
         "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}}),
     }
 
@@ -315,18 +249,19 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
 # part emission
 # --------------------------------------------------------------------------
 def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] | None = None, lapels: bool = False,
-                  reach: float = 0.03, border: float = 0.03, sleeveless: bool = False) -> list[list[int]]:
+                  reach: float = 0.03, border: float = 0.03, bare_arms: bool = False) -> list[list[int]]:
     """Vertices safely under this garment, as [start, end) runs of MH ids: of
-    the body, and of the tights that other garments are bound to, so the runtime
+    the body, and of the tights and skirt that other garments are bound to, so the runtime
     can drop the skin and the parts of inner garments that nobody can see.
 
     "Safely" means close beneath the cloth and well back from every opening,
     so removing the skin there can never show a hole at a cuff or hem.
     """
-    body_ids = np.union1d(np.unique(suit.body.tris), np.unique(suit.ctx.group_tris("helper-tights")))
-    # never a neck or a hand: they come out of an opening on every body
+    body_ids = np.union1d(np.unique(suit.body.tris), np.unique(suit.ctx.group_tris("helper-tights", "helper-skirt")))
+    # never a neck or a hand: they come out of an opening on every body. Nor a
+    # bare arm: it passes close by an armhole without being in it.
     rig = suit.ctx.rig
-    out = np.array([n.startswith(("neck", "head", "hand", "thumb", "index", "middle", "ring", "pinky") + (("upperarm",) if sleeveless else ())) for n in rig.names])
+    out = np.array([n.startswith(("neck", "head", *(ARM_BONES if bare_arms else ARM_BONES[2:]))) for n in rig.names])
     body_ids = body_ids[(rig.weights[body_ids] * out[rig.joints[body_ids]]).sum(axis=1) < 0.15]
     P = suit.ctx.P0[body_ids]
     if lapels:                      # what the V of a coat shows
@@ -477,36 +412,49 @@ def _true(suit: Suit, c: Cloth, cut: dict) -> None:
 def garment_parts(ctx) -> list[Part]:
     suit = Suit(ctx)
     table: dict[str, tuple[Cloth, dict]] = {}
-    for group in (_base, tops.build, _bottoms, _dresses, _shoes):
+    for group in (_base, tops.build, tailored, _shoes):
         table.update(group(suit))
     _layer(suit, table)
     parts = []
     for name, (c, meta) in table.items():
-        shell = meta.pop("shell", None)
-        c = c if shell or meta.get("skin") else c.compact()
+        shell = meta.pop("shell", None)    # made in tops.py
+        skin = meta.pop("skin", None)      # made and finished in bottoms.py
+        vest = meta.pop("vest", False)
+        c = c if shell or skin or vest else c.compact()
         cut = meta.pop("cut", None)
         seam = meta.pop("seam", None)
+        bare = meta.pop("bare_arms", False)
         if cut:
             _true(suit, c, cut)
-        if meta["slot"] in ("top", "dress") and not shell:
+        if meta["slot"] in ("top", "dress") and not shell and not skin:
             # truing the edges lifts them off the shoulder again
             w = settle(suit, c, 0.006)
             push_out(c, suit.body, 0.006 * w)
         is_base = meta["slot"] == "base"
         tint = c.attrs.get("tint")
-        skin = meta.pop("skin", False)
-        mesh = tops.finish_part(suit, name, c, shell, meta) if shell else {
-            "positions": c.V, "tris": c.T, "uvs": planar_uv(c),
-            "colors": None if tint is None else np.repeat(tint[:, None], 3, axis=1)}
+        if shell:
+            mesh = tops.finish_part(suit, name, c, shell, meta)
+        elif skin:
+            of = skin.of
+            mesh = {"positions": c.V[of], "tris": skin.tris, "uvs": skin.uv, "weld": of,
+                    "anchors": np.stack([c.attrs[k] for k in ("ax", "ay", "az")], axis=1)[of]}
+        else:
+            of = np.arange(len(c.V))
+            mesh = {"positions": c.V, "tris": c.T, "uvs": planar_uv(c)}
+        if not shell and tint is not None:
+            mesh["colors"] = np.repeat(tint[of][:, None], 3, axis=1)
+        skirt = meta.get("skirt", False)
         parts.append(Part(
             name=f"G_{name}", **mesh,
             material=Material("BaseLayer" if is_base else "Cloth",
                               color=(0.80, 0.78, 0.75, 1) if is_base else (0.55, 0.57, 0.62, 1),
                               roughness=0.85, double_sided=True, role="base" if is_base else "cloth"),
-            kind="base" if is_base else "garment", bind_surface="vest" if skin else "drape" if meta.get("skirt") else "tights", visible=is_base,
+            kind="base" if is_base else "garment", visible=is_base,
+            bind_surface="vest" if vest else ("hang" if skin else "drape") if skirt else "tights",
             # World-axis offsets: cloth that hangs centimetres off the body must
             # not swing every time the triangle under it tilts.
-            meta={"id": name, **meta, **({} if skin else {"offset": "world"}), "hides": _hidden_verts(suit, c, meta.get("skirt", False), seam, meta["slot"] == "outer",
-                                                                                          border=0.014 if "relax" in meta else 0.03, sleeveless="relax" in meta)},
+            meta={"id": name, **meta, **({} if vest else {"offset": "world"}),
+                  "hides": _hidden_verts(suit, c, skirt, seam, meta["slot"] == "outer",
+                                         border=0.014 if vest else 0.032 if skin else 0.03, bare_arms=bare or vest)},
         ))
     return parts
