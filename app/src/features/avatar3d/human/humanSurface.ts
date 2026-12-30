@@ -69,7 +69,7 @@ export function prepareTexture(name: HumanTextureName, texture: THREE.Texture): 
 type Uniforms = Record<string, { value: unknown }>;
 
 /** Patch a material once; afterwards only its uniforms change. */
-function patch(material: THREE.MeshStandardMaterial, key: string, make: () => Uniforms, edit: (s: { vertexShader: string; fragmentShader: string }) => void): Uniforms {
+function patch(material: THREE.Material, key: string, make: () => Uniforms, edit: (s: { vertexShader: string; fragmentShader: string }) => void): Uniforms {
   const known = material.userData.surface as Uniforms | undefined;
   if (known) return known;
   const uniforms = make();
@@ -95,6 +95,16 @@ const FLESH_LIGHT = "uniform float uDeep;\n" + THREE.ShaderChunk.lights_physical
 	reflectedLight.directDiffuse += soft * directLight.color * BRDF_Lambert( material.diffuseColor );`
 );
 
+/** The edge of a shadow on skin glows red: light gets in beside it and comes out. */
+const FLESH_SHADOW = "pow( vec3( $1 ), mix( vec3( 1.0 ), vec3( 0.62, 0.92, 1.0 ), uDeep ) )";
+/** Light finds its way between strands. */
+const STRAND_SHADOW = "mix( 0.45, 1.0, $1 )";
+/** Read when a material compiles, because the studio edits the same chunk. */
+const lightsWith = (shadow: string) => THREE.ShaderChunk.lights_fragment_begin.replace(
+  /directLight\.color \*= (\( directLight\.visible && receiveShadow \) \? getShadow\( directionalShadowMap.*?: 1\.0);/,
+  `directLight.color *= ${shadow};`
+);
+
 const skin = (material: THREE.MeshStandardMaterial) =>
   patch(
     material,
@@ -110,6 +120,9 @@ const skin = (material: THREE.MeshStandardMaterial) =>
           uniform vec3 uHair; uniform vec3 uBeardColor; uniform vec4 uPaint; float stubble;
           const vec2 MOUTH = vec2(0.906, 0.508);`)
         .replace("#include <lights_physical_pars_fragment>", FLESH_LIGHT)
+        .replace("#include <lights_fragment_begin>", lightsWith(FLESH_SHADOW))
+        // Skin reflects a little less than cloth or plastic.
+        .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.specularColor = vec3( 0.028 );")
         // The vertex colour is a stand-in for the photo's lips.
         .replace("#include <color_fragment>", `
           stubble = 0.0;
@@ -154,12 +167,26 @@ const strands = (material: THREE.MeshStandardMaterial) =>
           diffuseColor.a = strand.g;
         }`)
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 0.62;")
+      .replace("#include <lights_fragment_begin>", lightsWith(STRAND_SHADOW))
       // Light glancing off hair picks up its colour.
       .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
         material.specularColor = 0.012 + 0.16 * sqrt(diffuseColor.rgb) * (0.3 + dot(diffuseColor.rgb, vec3(0.6)));`)
       // Cards are lit by the head they lie on, whichever side of one you see.
       .replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""));
   });
+
+/** Hair casts the shadow of its strands, not of the cards they are drawn on. */
+function strandShadow(rig: HumanRig, mesh: THREE.Object3D): Uniforms {
+  const known = mesh.customDepthMaterial?.userData.surface as Uniforms | undefined;
+  if (known) return known;
+  const depth = rig.own(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
+  mesh.customDepthMaterial = depth;
+  return patch(depth, "selv-strand-shadow", () => ({ uMap: { value: null }, uOn: { value: 0 } }), (shader) => {
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform sampler2D uMap; uniform float uOn;")
+      .replace("#include <alphatest_fragment>", "if (uOn > 0.5) diffuseColor.a = texture2D(uMap, vPic).g;\n#include <alphatest_fragment>");
+  });
+}
 
 /** Brows and lashes: opacity from the sheet, one colour. */
 const tufts = (material: THREE.MeshStandardMaterial) =>
@@ -195,6 +222,7 @@ function wisps(rig: HumanRig, mesh: THREE.SkinnedMesh, solid: THREE.MeshStandard
     ends = new THREE.SkinnedMesh(mesh.geometry, m);
     ends.bind(mesh.skeleton, mesh.bindMatrix);
     ends.frustumCulled = false;
+    ends.receiveShadow = true;
     ends.renderOrder = 2;
     mesh.userData.wisps = ends;
     mesh.add(ends);
@@ -236,6 +264,7 @@ export function applyHumanSurface(rig: HumanRig, surface: HumanSurface, colors: 
     if (!map || !mesh.visible) continue;
     const m = mesh.material as THREE.MeshStandardMaterial;
     set(strands(m), textures?.get(map));
+    set(strandShadow(rig, mesh), textures?.get(map));
     if (m.alphaTest !== 0.5) {
       m.alphaTest = 0.5;
       m.needsUpdate = true;

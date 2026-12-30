@@ -161,3 +161,12 @@ preview/       headless three.js renderer that runs the app's own runtime
 - **Garment photos are fitted at runtime,** not baked: see
   `app/src/features/avatar3d/human/garmentPhoto.ts`. It uses each garment's rest
   positions and arm weights, so a new template needs nothing extra here.
+
+## Light in the preview
+
+With `--runtime`, the preview calls `installStudio` from
+`app/src/features/avatar3d/human/studioSet.ts`, the same code the app's screens
+mount. As in the app the figure turns and the lights stay with the camera. A
+shot can ask for `stage: "paper"` (try-on and viewer; the default is the
+creator's plain set) and `quality: "low" | "medium" | "high"`. The numbers are in
+`human/studio.ts`; the room is baked by `tools/stage-light/build.py`.

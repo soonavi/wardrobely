@@ -4,8 +4,6 @@ import {
   FlatList,
   Linking,
   Modal,
-  PixelRatio,
-  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -17,12 +15,11 @@ import { Alert } from "../../lib/alert";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Canvas, useFrame, useThree } from "./r3f";
-import { ContactShadows } from "@react-three/drei/native";
 import * as THREE from "three";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { HumanAvatar } from "./human/HumanAvatar";
-import { prepareStudioRenderer } from "./human/studio";
 import { StudioLights } from "./human/StudioLights";
+import { useStudioCanvas } from "./human/useStudioQuality";
 import type { HumanEquipped } from "./human/humanLook";
 import { getMyAvatar } from "../../lib/api/avatars";
 import { mergeCustomization, type Customization } from "../creator/customization";
@@ -70,8 +67,7 @@ import { colors, fonts, radius, spacing, type } from "../../lib/theme";
  * ============================================================================
  * CharacterTryOnScreen — "try on your wardrobe on your 3D character".
  *
- * The lit, rotate/pinch 3D scene (backdrop, ground, studio 3-point lighting,
- * ContactShadows, capped device pixel ratio, gesture handling) is the SAME
+ * The lit, rotate/pinch 3D scene (the studio in human/studio.ts, gesture handling) is the SAME
  * proven setup CharacterViewerScreen.tsx uses, replicated here rather than
  * imported — this file follows that screen's own stated convention (see its
  * file-level comment) of duplicating the small, proven rendering block per
@@ -132,24 +128,8 @@ const TARGET_HEIGHT_UNITS = 1.7;
 const CAMERA_BASE_DISTANCE = TARGET_HEIGHT_UNITS * 3.05;
 const CAMERA_START_Y = TARGET_HEIGHT_UNITS * 0.6;
 const CAMERA_TARGET_Y = TARGET_HEIGHT_UNITS * 0.48;
-const GROUND_RADIUS = TARGET_HEIGHT_UNITS * 0.62;
-
-const BACKDROP_BOTTOM_COLOR = colors.bg;
-const BACKDROP_TOP_COLOR = colors.accentSoft;
-const BACKDROP_WIDTH = 5.0;
-const BACKDROP_HEIGHT = 4.4;
-const BACKDROP_CENTER_Y = TARGET_HEIGHT_UNITS * 0.6;
-const BACKDROP_Z = -(TARGET_HEIGHT_UNITS * 1.6);
-const GROUND_COLOR = colors.silhouette;
-
-const CONTACT_SHADOW_OPACITY = 0.5;
-const CONTACT_SHADOW_BLUR = 2.6;
-const CONTACT_SHADOW_RESOLUTION = 256;
-const CONTACT_SHADOW_SCALE = GROUND_RADIUS * 2.3;
-const CONTACT_SHADOW_FAR = TARGET_HEIGHT_UNITS * 0.9;
 
 const IDLE_ROTATE_SPEED = 0.15;
-const MAX_DEVICE_PIXEL_RATIO = 2;
 
 const ROTATE_SPEED = 0.012;
 const MIN_ZOOM = 0.6;
@@ -333,60 +313,6 @@ function confirmAsync(
   });
 }
 
-/**
- * A soft vertical gradient plane built from per-vertex colors (no canvas
- * texture — there's no `document` on React Native). Same technique as
- * CharacterViewerScreen/AvatarSpikeScreen's own copies.
- */
-function useVerticalGradientPlaneGeometry(
-  width: number,
-  height: number,
-  topColor: string,
-  bottomColor: string
-): THREE.PlaneGeometry {
-  return useMemo(() => {
-    const heightSegments = 24;
-    const geometry = new THREE.PlaneGeometry(width, height, 1, heightSegments);
-    const top = new THREE.Color(topColor);
-    const bottom = new THREE.Color(bottomColor);
-    const tmp = new THREE.Color();
-    const position = geometry.attributes.position;
-    const colorArray = new Float32Array(position.count * 3);
-    for (let i = 0; i < position.count; i++) {
-      const t = (position.getY(i) + height / 2) / height;
-      tmp.copy(bottom).lerp(top, t);
-      colorArray[i * 3] = tmp.r;
-      colorArray[i * 3 + 1] = tmp.g;
-      colorArray[i * 3 + 2] = tmp.b;
-    }
-    geometry.setAttribute("color", new THREE.BufferAttribute(colorArray, 3));
-    return geometry;
-  }, [width, height, topColor, bottomColor]);
-}
-
-function StudioBackdrop() {
-  const geometry = useVerticalGradientPlaneGeometry(
-    BACKDROP_WIDTH,
-    BACKDROP_HEIGHT,
-    BACKDROP_TOP_COLOR,
-    BACKDROP_BOTTOM_COLOR
-  );
-  return (
-    <mesh position={[0, BACKDROP_CENTER_Y, BACKDROP_Z]} geometry={geometry}>
-      <meshBasicMaterial vertexColors toneMapped={false} />
-    </mesh>
-  );
-}
-
-function Ground() {
-  return (
-    <mesh position={[0, 0, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-      <circleGeometry args={[GROUND_RADIUS, 64]} />
-      <meshStandardMaterial color={GROUND_COLOR} roughness={0.92} metalness={0} />
-    </mesh>
-  );
-}
-
 function RotatingGroup({
   rotationRef,
   isDraggingRef,
@@ -538,6 +464,7 @@ export function CharacterTryOnScreen() {
   const { customization, hasCustomization, loading, error, reload } = useMyCustomization();
   const { cardRef: shareCardRef, share: shareCard, busy: shareBusy } = useShareCard();
 
+  const studioCanvas = useStudioCanvas();
   const rotationRef = useRef(0);
   const zoomRef = useRef(1);
   const pinchStartZoomRef = useRef(1);
@@ -704,17 +631,6 @@ export function CharacterTryOnScreen() {
     () => Gesture.Simultaneous(panGesture, pinchGesture),
     [panGesture, pinchGesture]
   );
-
-  const handleCanvasCreated = useCallback((state: { gl: THREE.WebGLRenderer }) => {
-    const { gl } = state;
-    prepareStudioRenderer(gl);
-    // Web only. On native, react-three-fiber already sizes the drawing buffer
-    // to the device's pixel ratio; overriding it there shrinks the viewport
-    // into a corner of the surface on 3x screens.
-    if (Platform.OS === "web") {
-      gl.setPixelRatio(Math.min(PixelRatio.get(), MAX_DEVICE_PIXEL_RATIO));
-    }
-  }, []);
 
   // --- Equip / unequip ---------------------------------------------------
 
@@ -1522,25 +1438,9 @@ export function CharacterTryOnScreen() {
               far: 50,
             }}
             gl={{ antialias: true }}
-            shadows="soft"
-            onCreated={handleCanvasCreated}
+            {...studioCanvas}
           >
-            <color attach="background" args={[BACKDROP_BOTTOM_COLOR]} />
-
-            <StudioLights shadows />
-
-            <StudioBackdrop />
-            <Ground />
-
-            <ContactShadows
-              position={[0, 0.005, 0]}
-              opacity={CONTACT_SHADOW_OPACITY}
-              scale={CONTACT_SHADOW_SCALE}
-              blur={CONTACT_SHADOW_BLUR}
-              far={CONTACT_SHADOW_FAR}
-              resolution={CONTACT_SHADOW_RESOLUTION}
-              color={colors.ink}
-            />
+            <StudioLights background={colors.bg} paper />
 
             <RotatingGroup rotationRef={rotationRef} isDraggingRef={isDraggingRef}>
               <HumanAvatar

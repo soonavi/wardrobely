@@ -6,7 +6,9 @@ import { HumanRig, OPTIONAL_KINDS } from "../../../app/src/features/avatar3d/hum
 import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type HumanShape } from "../../../app/src/features/avatar3d/human/humanShape";
 import { applyHumanLook, buildHumanLook, type HumanEquipped } from "../../../app/src/features/avatar3d/human/humanLook";
 import { prepareTexture } from "../../../app/src/features/avatar3d/human/humanSurface";
-import { prepareStudioRenderer, STUDIO } from "../../../app/src/features/avatar3d/human/studio";
+import { installStudio } from "../../../app/src/features/avatar3d/human/studioSet";
+import type { StudioQuality } from "../../../app/src/features/avatar3d/human/studioQuality";
+import { colors } from "../../../app/src/lib/theme";
 import { DEFAULT_CUSTOMIZATION, type Customization } from "../../../app/src/features/creator/customization";
 import { REST_POSE, stanceFor } from "../../../app/src/features/avatar3d/human/humanPose";
 
@@ -21,6 +23,9 @@ type Shot = {
   /** part name -> hex */
   colors?: Record<string, string>;
   pose?: "rest" | "stance";
+  /** Which of the app's sets to stand on, and what device to pretend to be. */
+  stage?: "plain" | "paper";
+  quality?: StudioQuality;
   /** Dress the avatar the way the app does, from a character and an outfit. Replaces show, shape and colours. */
   wear?: { character?: Partial<Customization>; outfit?: HumanEquipped; heightCm?: number; weightKg?: number };
 };
@@ -29,15 +34,19 @@ let rig: HumanRig | null = null;
 
 const textures = new Map<string, any>();
 
-export function light(scene: any, renderer: any, THREE: any) {
-  prepareStudioRenderer(renderer);
-  const { hemisphere: h, key, fill, rim } = STUDIO;
-  scene.add(new THREE.HemisphereLight(h.color, h.groundColor, h.intensity));
-  for (const l of [key, fill, rim]) {
-    const d = new THREE.DirectionalLight(l.color, l.intensity);
-    d.position.set(...l.position);
-    scene.add(d);
-  }
+let relight: (shot: Shot) => void = () => {};
+
+/** The app's own studio: the creator's plain one, or with `stage: "paper"` the try-on's and viewer's. */
+export function light(scene: any, renderer: any) {
+  let remove: (() => void) | null = null;
+  let key = "";
+  relight = ({ stage, quality = "high" }) => {
+    if (key === `${stage} ${quality}`) return;
+    key = `${stage} ${quality}`;
+    remove?.();
+    remove = installStudio(renderer, scene, { quality, background: colors.bg, paper: stage === "paper" });
+  };
+  relight({});
 }
 
 export async function init(root: any, THREE: any) {
@@ -56,6 +65,7 @@ export async function init(root: any, THREE: any) {
 export function applyShot(_root: any, shot: Shot, THREE: any) {
   if (!rig) throw new Error("runtime not initialised");
   const r = rig;
+  relight(shot);
   if (shot.wear) {
     const { character, outfit, heightCm, weightKg } = shot.wear;
     const look = buildHumanLook({ ...DEFAULT_CUSTOMIZATION, ...character }, outfit, { heightCm: heightCm ?? null, weightKg: weightKg ?? null });

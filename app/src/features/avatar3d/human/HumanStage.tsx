@@ -10,15 +10,14 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanResponder, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import * as THREE from "three";
-import { ContactShadows } from "@react-three/drei/native";
 
 import type { Customization } from "../../creator/customization";
 import { colors } from "../../../lib/theme";
 import { Canvas, useFrame, useThree } from "../r3f";
 import { HumanAvatar } from "./HumanAvatar";
 import type { BodyMeasurements, HumanEquipped } from "./humanLook";
-import { prepareStudioRenderer } from "./studio";
 import { StudioLights } from "./StudioLights";
+import { useStudioCanvas } from "./useStudioQuality";
 
 export type StageFraming = "full" | "bust" | "face";
 
@@ -118,7 +117,7 @@ export function HumanStage({
     [onReady]
   );
 
-  const handleCreated = useCallback((state: { gl: THREE.WebGLRenderer }) => prepareStudioRenderer(state.gl), []);
+  const studioCanvas = useStudioCanvas();
 
   return (
     <View style={[styles.root, { backgroundColor: background }, style]} {...responder.panHandlers}>
@@ -126,11 +125,9 @@ export function HumanStage({
         style={styles.canvas}
         camera={{ position: [0, 0.9, 3.9], fov: 30, near: 0.05, far: 50 }}
         gl={{ antialias: true, preserveDrawingBuffer: Platform.OS === "web" }}
-        onCreated={handleCreated}
+        {...studioCanvas}
       >
-        <color attach="background" args={[background]} />
-        <StudioLights />
-        <ContactShadows position={[0, 0.004, 0]} opacity={0.42} scale={2.4} blur={2.6} far={1.5} resolution={256} color={colors.ink} />
+        <StudioLights background={background} />
         <Turntable rotation={rotation}>
           <HumanAvatar customization={customization} equipped={equipped} measurements={measurements} onReady={handleReady} />
         </Turntable>
