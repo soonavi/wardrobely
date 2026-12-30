@@ -925,6 +925,12 @@ export class HumanRig {
     return out;
   }
 
+  /** Hand the rig a material to free with its own. */
+  own<T extends THREE.Material>(material: T): T {
+    this.ownedMaterials.add(material);
+    return material;
+  }
+
   /**
    * Give every part its own material instance. Call once on a cloned scene:
    * glTF clones share materials, and tinting one avatar must not tint another.

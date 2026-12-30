@@ -11,23 +11,14 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 
-// A neutral studio: one key, one fill, one rim, soft ambient. Deliberately
-// close to what the app's Canvas sets up, so a preview is honest about how
-// the avatar will read in the product.
+// The app's own studio (human/studio.ts) once the runtime is in; plain light without it.
 const renderer = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
 renderer.setPixelRatio(1);
 renderer.setSize(innerWidth, innerHeight);
-renderer.outputColorSpace = THREE.SRGBColorSpace;
-renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.05;
 document.body.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.background = new THREE.Color('#f3f1ee');
-scene.add(new THREE.HemisphereLight('#ffffff', '#b9b2a8', 1.15));
-const key = new THREE.DirectionalLight('#fff4e6', 2.2); key.position.set(1.6, 2.6, 3.2); scene.add(key);
-const fill = new THREE.DirectionalLight('#dfe8ff', 0.7); fill.position.set(-2.4, 1.2, 1.6); scene.add(fill);
-const rim = new THREE.DirectionalLight('#ffffff', 0.9); rim.position.set(0.4, 2.2, -3.0); scene.add(rim);
 const camera = new THREE.PerspectiveCamera(30, innerWidth / innerHeight, 0.05, 50);
 
 const CAMS = {
@@ -81,7 +72,8 @@ window.__shoot = (shot) => {
 try {
   if (new URLSearchParams(location.search).get('runtime')) {
     runtime = await import('/runtime.js');
-  }
+    runtime.light(scene, renderer, THREE);
+  } else scene.add(new THREE.HemisphereLight('#ffffff', '#b9b2a8', 3));
   const gltf = await new GLTFLoader().loadAsync('/model.glb');
   root = gltf.scene;
   scene.add(root);
@@ -89,7 +81,7 @@ try {
   root.traverse((o) => { if (o.isMesh) meshes.push({ name: o.name, verts: o.geometry.attributes.position.count, skinned: !!o.isSkinnedMesh, morphs: Object.keys(o.morphTargetDictionary || {}).length }); });
   const box = new THREE.Box3().setFromObject(root);
   window.__info = { meshes, min: box.min.toArray(), max: box.max.toArray(), extras: gltf.scene.userData };
-  if (runtime && runtime.init) window.__info.runtime = runtime.init(root, THREE) || null;
+  if (runtime && runtime.init) window.__info.runtime = await runtime.init(root, THREE) || null;
   window.__ready = true;
 } catch (e) {
   window.__failed = String(e && e.stack || e);

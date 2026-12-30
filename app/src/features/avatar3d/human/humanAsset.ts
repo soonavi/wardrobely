@@ -5,7 +5,7 @@
  * the avatar works offline and never waits on a network fetch. The file is
  * generated - do not edit it by hand. Rebuild it with:
  *
- *   cd tools/avatar-build && python -m selv_avatar.build --out ../../app/assets/avatar/selv-human.glb
+ *   cd tools/avatar-build && python -m selv_avatar.build ...   (full command in its README)
  *
  * See tools/avatar-build/README.md for where the source data comes from and
  * what licence it is under (CC0 1.0).

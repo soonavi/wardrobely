@@ -1,0 +1,85 @@
+/**
+ * Loads the avatar's own images: skin, hair, brows and eyes.
+ *
+ * Shared by every avatar on screen and kept for the life of the app, like the
+ * body itself. Importing r3f first matters: on a phone that is what teaches
+ * three's TextureLoader to read bundled files.
+ */
+import { useEffect, useState } from "react";
+import * as THREE from "three";
+import { Asset } from "expo-asset";
+import { Platform } from "react-native";
+
+import "../r3f";
+import { prepareTexture, type HumanTextures } from "./humanSurface";
+
+export const HUMAN_TEXTURE_SOURCES: Record<string, number> = {
+  skin_light_f: require("../../../../assets/avatar/skin_light_f.jpg"),
+  skin_light_m: require("../../../../assets/avatar/skin_light_m.jpg"),
+  skin_dark_f: require("../../../../assets/avatar/skin_dark_f.jpg"),
+  skin_dark_m: require("../../../../assets/avatar/skin_dark_m.jpg"),
+  skin_masks: require("../../../../assets/avatar/skin_masks.jpg"),
+  face_details: require("../../../../assets/avatar/face_details.jpg"),
+  hair_afro01: require("../../../../assets/avatar/hair_afro01.jpg"),
+  hair_bob02: require("../../../../assets/avatar/hair_bob02.jpg"),
+  hair_braid01: require("../../../../assets/avatar/hair_braid01.jpg"),
+  hair_long01: require("../../../../assets/avatar/hair_long01.jpg"),
+  hair_ponytail01: require("../../../../assets/avatar/hair_ponytail01.jpg"),
+  hair_short02: require("../../../../assets/avatar/hair_short02.jpg"),
+  hair_short03: require("../../../../assets/avatar/hair_short03.jpg"),
+};
+
+const loaded = new Map<string, Promise<THREE.Texture | null>>();
+
+function load(name: string): Promise<THREE.Texture | null> {
+  const known = loaded.get(name);
+  if (known) return known;
+  const source = HUMAN_TEXTURE_SOURCES[name];
+  const result = new Promise<THREE.Texture | null>((resolve) => {
+    if (source === undefined) return resolve(null);
+    const url = Platform.OS === "web" ? Asset.fromModule(source).uri : (source as unknown as string);
+    new THREE.TextureLoader().load(
+      url,
+      (texture) => {
+        prepareTexture(name, texture);
+        resolve(texture);
+      },
+      undefined,
+      (error) => {
+        console.warn(`[HumanAvatar] could not load ${name}:`, error);
+        loaded.delete(name); // let the next avatar try again
+        resolve(null);
+      }
+    );
+  });
+  loaded.set(name, result);
+  return result;
+}
+
+const NONE: HumanTextures = new Map();
+
+/**
+ * Null until the first set has settled, so an avatar appears finished rather
+ * than changing skin in front of the user. Later changes (a new hairstyle)
+ * keep what is showing until the new image is ready.
+ */
+export function useHumanTextures(names: readonly string[]): HumanTextures | null {
+  const [textures, setTextures] = useState<HumanTextures | null>(null);
+  const key = Array.from(new Set(names)).sort().join(" ");
+  useEffect(() => {
+    let live = true;
+    const wanted = key.split(" ");
+    void Promise.all(wanted.map(load)).then((all) => {
+      if (!live) return;
+      setTextures((prev) => {
+        const next = new Map(prev ?? NONE);
+        all.forEach((texture, i) => texture && next.set(wanted[i], texture));
+        return next;
+      });
+    });
+    return () => {
+      live = false;
+    };
+  }, [key]);
+  return textures;
+}

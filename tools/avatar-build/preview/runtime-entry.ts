@@ -5,6 +5,8 @@
 import { HumanRig, OPTIONAL_KINDS } from "../../../app/src/features/avatar3d/human/humanRig";
 import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type HumanShape } from "../../../app/src/features/avatar3d/human/humanShape";
 import { applyHumanLook, buildHumanLook, type HumanEquipped } from "../../../app/src/features/avatar3d/human/humanLook";
+import { prepareTexture } from "../../../app/src/features/avatar3d/human/humanSurface";
+import { prepareStudioRenderer, STUDIO } from "../../../app/src/features/avatar3d/human/studio";
 import { DEFAULT_CUSTOMIZATION, type Customization } from "../../../app/src/features/creator/customization";
 import { REST_POSE, stanceFor } from "../../../app/src/features/avatar3d/human/humanPose";
 
@@ -25,9 +27,29 @@ type Shot = {
 
 let rig: HumanRig | null = null;
 
-export function init(root: any, THREE: any) {
+const textures = new Map<string, any>();
+
+export function light(scene: any, renderer: any, THREE: any) {
+  prepareStudioRenderer(renderer);
+  const { hemisphere: h, key, fill, rim } = STUDIO;
+  scene.add(new THREE.HemisphereLight(h.color, h.groundColor, h.intensity));
+  for (const l of [key, fill, rim]) {
+    const d = new THREE.DirectionalLight(l.color, l.intensity);
+    d.position.set(...l.position);
+    scene.add(d);
+  }
+}
+
+export async function init(root: any, THREE: any) {
   rig = new HumanRig(root);
   rig.isolateMaterials();
+  const names = new Set(["light_f", "light_m", "dark_f", "dark_m", "masks"].map((n) => `skin_${n}`).concat("face_details"));
+  for (const part of rig.manifest.parts) if (part.texture) names.add(String(part.texture));
+  await Promise.all(Array.from(names, async (name) => {
+    const texture = await new THREE.TextureLoader().loadAsync(`/tex/${name}.jpg`);
+    prepareTexture(name, texture);
+    textures.set(name, texture);
+  }));
   return { targets: rig.targetNames, parts: Array.from(rig.parts.keys()) };
 }
 
@@ -37,8 +59,8 @@ export function applyShot(_root: any, shot: Shot, THREE: any) {
   if (shot.wear) {
     const { character, outfit, heightCm, weightKg } = shot.wear;
     const look = buildHumanLook({ ...DEFAULT_CUSTOMIZATION, ...character }, outfit, { heightCm: heightCm ?? null, weightKg: weightKg ?? null });
-    const report = applyHumanLook(r, look);
-    r.setPose(stanceFor(look.worn));
+    const report = applyHumanLook(r, look, undefined, textures);
+    r.setPose(stanceFor(look.worn, resolveShapeWeights(look.shape, r.manifest)));
     return { statureCm: Math.round(r.statureMetres * 1000) / 10, ...report };
   }
   const kindOf = (name: string) => r.partInfo.get(name)?.kind ?? "";
@@ -67,6 +89,6 @@ export function applyShot(_root: any, shot: Shot, THREE: any) {
     const mesh = r.parts.get(name);
     if (mesh) (mesh.material as any).color.set(hex);
   }
-  r.setPose(shot.pose === "rest" ? REST_POSE : stanceFor(worn));
+  r.setPose(shot.pose === "rest" ? REST_POSE : stanceFor(worn, weights));
   return { statureCm: Math.round(r.statureMetres * 1000) / 10, unknown, weights };
 }

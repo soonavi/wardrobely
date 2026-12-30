@@ -139,6 +139,14 @@ def _sym(mh: MHData, name: str) -> np.ndarray:
     return detail_delta(mh, name.replace("{s}", "l")) + detail_delta(mh, name.replace("{s}", "r"))
 
 
+def resting_expression(mh: MHData) -> np.ndarray:
+    """MakeHuman's neutral face reads as a scowl; this is the same face at ease."""
+    faces = ("african", "asian", "caucasian")
+    unit = lambda name: sum(detail_delta(mh, f"expression/units/{f}/{name}") for f in faces) / len(faces)
+    both = lambda name: unit(name.replace("{s}", "left")) + unit(name.replace("{s}", "right"))
+    return 0.30 * unit("mouth-corner-puller") + 0.30 * both("eyebrows-{s}-up") + 0.42 * both("eyebrows-{s}-inner-up")
+
+
 def build_shape_basis(mh: MHData, measurer_factory) -> ShapeBasis:
     b = mh.base
 
@@ -146,7 +154,7 @@ def build_shape_basis(mh: MHData, measurer_factory) -> ShapeBasis:
         return macro_delta(mh, **kw)
 
     neutral = mac()
-    P0 = b.verts + neutral
+    P0 = b.verts + neutral + resting_expression(mh)
     ground = -float(P0[b.group_verts("body"), 1].min())
     P0 = P0 + np.array([0.0, ground, 0.0])
     measurer: Measurer = measurer_factory()

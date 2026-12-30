@@ -28,7 +28,7 @@ from scipy.spatial import ConvexHull
 from . import geom
 from .cloth import Cloth, planar_uv
 from .garments import ARM_BONES
-from .hair import DEG, Head, _grid_tris, _smooth
+from .head import DEG, Head, _grid_tris, _smooth
 from .parts import Material, Part
 
 

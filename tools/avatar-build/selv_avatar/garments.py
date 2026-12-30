@@ -161,8 +161,34 @@ def finish(suit: Suit, c: Cloth, ease: float, levels: int = 1, min_gap: float | 
     smooth(c, iterations=relax, lam=0.5)
     e = ease * (1.0 + (arm_ease - 1.0) * _smoothstep((c.attrs.get("arm", np.zeros(len(c.V))) - 0.3) / 0.4))
     c.V = c.V + c.normals() * np.asarray(e)[:, None]
-    push_out(c, suit.body, ease * 0.9 if min_gap is None else min_gap)
+    gap = ease * 0.9 if min_gap is None else min_gap
+    rest = min(gap, 0.002 + 0.3 * ease)
+    w = settle(suit, c, rest)
+    push_out(c, suit.body, gap + (rest - gap) * w)
     return c
+
+
+def settle(suit: Suit, c: Cloth, rest: float) -> np.ndarray:
+    """Rest the cloth on the shoulders. The helper it is cut from floats
+    centimetres above them, which shows as a gap at any wide neckline.
+    Returns how much of each vertex is resting."""
+    chest = suit.y_chest
+    high = _smoothstep((c.V[:, 1] - chest) / 0.06)
+    torso = 1.0 - _smoothstep((c.attrs.get("arm", np.zeros(len(c.V))) - 0.45) / 0.3)
+    w = high * torso
+    sel = np.nonzero(w > 1e-3)[0]
+    if not len(sel):
+        return w
+    _, _, q = suit.body.closest(c.V[sel], k=12)
+    off = c.V[sel] - q
+    far = np.linalg.norm(off, axis=1)
+    spare = np.maximum(far - rest, 0.0)
+    c.V[sel] -= off / np.maximum(far, 1e-9)[:, None] * (spare * w[sel])[:, None]
+    # keep the surface even: only the pulled part, and only a little
+    before = c.V.copy()
+    smooth(c, iterations=3, lam=0.4)
+    c.V = before + (c.V - before) * w[:, None]
+    return w
 
 
 def drape_torso(suit: Suit, c: Cloth, looseness: float, start_y: float | None = None, taper: float = 0.05) -> None:
@@ -308,8 +334,8 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     top = finish(suit, top, 0.004, min_gap=0.003)
     bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, min_gap=0.003)
     return {
-        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0}),
-        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0}),
+        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "cut": {"sleeve": None, "neck": "scoop", "hem": suit.y_underbust - 0.045}}),
+        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}}),
     }
 
 
@@ -429,6 +455,23 @@ def _true(suit: Suit, c: Cloth, cut: dict) -> None:
         sel = free & ~arm & (np.abs(r - radius) < 0.05)
         if sel.any():
             move[b[sel]] += (V[sel] - n) * (r[sel].mean() / r[sel] - 1.0)[:, None]
+    # necklines and armholes: one smooth curve through the triangles they cut across
+    order = {int(v): k for k, v in enumerate(b)}
+    f = np.sort(np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]], c.T[:, [2, 0]]]), axis=1)
+    pairs, count = np.unique(f, axis=0, return_counts=True)
+    rim = np.array([[order[int(x)] for x in pair] for pair in pairs[count == 1]])
+    P = c.V[b] + move[b]
+    curve = P[:, 1] > suit.y_chest - 0.06
+    if cut.get("sleeve") is not None:
+        curve &= ~arm
+    for step in range(240):
+        acc, deg = np.zeros_like(P), np.zeros(len(P))
+        for i, j in ((0, 1), (1, 0)):
+            np.add.at(acc, rim[:, i], P[rim[:, j]])
+            np.add.at(deg, rim[:, i], 1)
+        pull = acc / np.maximum(deg, 1)[:, None] - P
+        P[curve] += (0.5 if step % 2 == 0 else -0.505) * pull[curve]
+    move[b] = P - c.V[b]
     # the cloth behind an edge follows it, less and less
     e = np.unique(np.sort(np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]], c.T[:, [2, 0]]]), axis=1), axis=0)
     edge = move[b].copy()
@@ -455,6 +498,10 @@ def garment_parts(ctx) -> list[Part]:
         seam = meta.pop("seam", None)
         if cut:
             _true(suit, c, cut)
+        if meta["slot"] in ("top", "dress"):
+            # truing the edges lifts them off the shoulder again
+            w = settle(suit, c, 0.006)
+            push_out(c, suit.body, 0.006 * w)
         is_base = meta["slot"] == "base"
         tint = c.attrs.get("tint")
         parts.append(Part(

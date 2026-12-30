@@ -33,16 +33,18 @@ const glbPath = path.resolve(args.glb);
 const outDir = path.resolve(args.out);
 fs.mkdirSync(outDir, { recursive: true });
 const job = args.config ? JSON.parse(fs.readFileSync(path.resolve(args.config), 'utf8')) : { shots: [{ name: 'front' }] };
+const textureDir = path.resolve(args.textures || path.join(repo, 'app', 'assets', 'avatar'));
 const threeDir = path.join(repo, 'app', 'node_modules', 'three');
 const runtimePath = args.runtime ? path.resolve(args.runtime) : null;
 
-const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.glb': 'model/gltf-binary', '.json': 'application/json', '.png': 'image/png' };
+const MIME = { '.html': 'text/html', '.js': 'text/javascript', '.mjs': 'text/javascript', '.glb': 'model/gltf-binary', '.json': 'application/json', '.png': 'image/png', '.jpg': 'image/jpeg' };
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://localhost');
   let file;
   if (url.pathname === '/') file = path.join(here, 'viewer.html');
   else if (url.pathname === '/model.glb') file = glbPath;
   else if (url.pathname === '/runtime.js') file = runtimePath;
+  else if (url.pathname.startsWith('/tex/')) file = path.join(textureDir, path.basename(url.pathname));
   else if (url.pathname.startsWith('/three/')) file = path.join(threeDir, url.pathname.slice('/three/'.length));
   else file = path.join(here, url.pathname);
   if (!file || !fs.existsSync(file)) { res.writeHead(404); res.end('not found'); return; }

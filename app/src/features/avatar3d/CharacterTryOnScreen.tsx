@@ -21,6 +21,8 @@ import { ContactShadows } from "@react-three/drei/native";
 import * as THREE from "three";
 import { useFocusEffect, useLocalSearchParams, useRouter } from "expo-router";
 import { HumanAvatar } from "./human/HumanAvatar";
+import { prepareStudioRenderer } from "./human/studio";
+import { StudioLights } from "./human/StudioLights";
 import type { HumanEquipped } from "./human/humanLook";
 import { getMyAvatar } from "../../lib/api/avatars";
 import { mergeCustomization, type Customization } from "../creator/customization";
@@ -140,19 +142,6 @@ const BACKDROP_CENTER_Y = TARGET_HEIGHT_UNITS * 0.6;
 const BACKDROP_Z = -(TARGET_HEIGHT_UNITS * 1.6);
 const GROUND_COLOR = colors.silhouette;
 
-const HEMI_SKY_COLOR = colors.accentSoft;
-const HEMI_GROUND_COLOR = "#FFF3E2";
-const HEMI_INTENSITY = 0.6;
-const KEY_LIGHT_COLOR = "#FFE8CC";
-const KEY_LIGHT_INTENSITY = 1.3;
-const KEY_LIGHT_POSITION: [number, number, number] = [2.2, 3.8, 2.8];
-const FILL_LIGHT_COLOR = "#D8E0FF";
-const FILL_LIGHT_INTENSITY = 0.34;
-const FILL_LIGHT_POSITION: [number, number, number] = [-2.6, 1.5, -1.3];
-const RIM_LIGHT_COLOR = "#FFFFFF";
-const RIM_LIGHT_INTENSITY = 0.55;
-const RIM_LIGHT_POSITION: [number, number, number] = [0, 3.2, -3.0];
-
 const CONTACT_SHADOW_OPACITY = 0.5;
 const CONTACT_SHADOW_BLUR = 2.6;
 const CONTACT_SHADOW_RESOLUTION = 256;
@@ -161,7 +150,6 @@ const CONTACT_SHADOW_FAR = TARGET_HEIGHT_UNITS * 0.9;
 
 const IDLE_ROTATE_SPEED = 0.15;
 const MAX_DEVICE_PIXEL_RATIO = 2;
-const TONE_MAPPING_EXPOSURE = 1.1;
 
 const ROTATE_SPEED = 0.012;
 const MIN_ZOOM = 0.6;
@@ -719,9 +707,7 @@ export function CharacterTryOnScreen() {
 
   const handleCanvasCreated = useCallback((state: { gl: THREE.WebGLRenderer }) => {
     const { gl } = state;
-    gl.outputColorSpace = THREE.SRGBColorSpace;
-    gl.toneMapping = THREE.ACESFilmicToneMapping;
-    gl.toneMappingExposure = TONE_MAPPING_EXPOSURE;
+    prepareStudioRenderer(gl);
     // Web only. On native, react-three-fiber already sizes the drawing buffer
     // to the device's pixel ratio; overriding it there shrinks the viewport
     // into a corner of the surface on 3x screens.
@@ -1541,36 +1527,7 @@ export function CharacterTryOnScreen() {
           >
             <color attach="background" args={[BACKDROP_BOTTOM_COLOR]} />
 
-            <hemisphereLight
-              color={HEMI_SKY_COLOR}
-              groundColor={HEMI_GROUND_COLOR}
-              intensity={HEMI_INTENSITY}
-            />
-            <directionalLight
-              position={KEY_LIGHT_POSITION}
-              intensity={KEY_LIGHT_INTENSITY}
-              color={KEY_LIGHT_COLOR}
-              castShadow
-              shadow-mapSize-width={1024}
-              shadow-mapSize-height={1024}
-              shadow-camera-near={0.1}
-              shadow-camera-far={8}
-              shadow-camera-left={-0.9}
-              shadow-camera-right={0.9}
-              shadow-camera-top={1.9}
-              shadow-camera-bottom={-0.1}
-              shadow-bias={-0.0015}
-            />
-            <directionalLight
-              position={FILL_LIGHT_POSITION}
-              intensity={FILL_LIGHT_INTENSITY}
-              color={FILL_LIGHT_COLOR}
-            />
-            <directionalLight
-              position={RIM_LIGHT_POSITION}
-              intensity={RIM_LIGHT_INTENSITY}
-              color={RIM_LIGHT_COLOR}
-            />
+            <StudioLights shadows />
 
             <StudioBackdrop />
             <Ground />

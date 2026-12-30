@@ -21,9 +21,12 @@ import { preloadGltf, useGltfScene } from "../gltf/gltfSource";
 import { useFrame } from "../r3f";
 import { HUMAN_AVATAR_SOURCE } from "./humanAsset";
 import { applyHumanLook, buildHumanLook, type BodyMeasurements, type HumanEquipped } from "./humanLook";
+import { texturesFor } from "./humanSurface";
 import { applyIdle, stanceFor } from "./humanPose";
 import { HumanRig } from "./humanRig";
+import { resolveShapeWeights } from "./humanShape";
 import { useGarmentPhotos } from "./useGarmentPhotos";
+import { useHumanTextures } from "./useHumanTextures";
 
 export interface HumanAvatarProps {
   customization: Customization;
@@ -68,25 +71,27 @@ function HumanMesh({ customization, equipped, animate = true, measurements, onRe
 
   const photos = useGarmentPhotos(look.garments.flatMap((g) => g.photoUrl ?? []));
 
+  const textures = useHumanTextures(texturesFor(rig, look.surface, look.worn));
+
   const readyRef = useRef(onReady);
   readyRef.current = onReady;
 
   // Layout effect: the look must be on the rig before the first frame draws,
   // or the avatar flashes the asset's neutral body in the base layer.
   useLayoutEffect(() => {
-    const { missing, unknownTargets } = applyHumanLook(rig, look, photos);
+    const { missing, unknownTargets } = applyHumanLook(rig, look, photos, textures ?? undefined);
     if (__DEV__ && (missing.length || unknownTargets.length)) {
       console.warn("[HumanAvatar] asset is missing", { parts: missing, targets: unknownTargets });
     }
     readyRef.current?.({ statureCm: Math.round(rig.statureMetres * 1000) / 10 });
-  }, [rig, look, photos]);
+  }, [rig, look, photos, textures]);
 
-  const stance = useMemo(() => stanceFor(look.worn), [look]);
+  const stance = useMemo(() => stanceFor(look.worn, resolveShapeWeights(look.shape, rig.manifest)), [look, rig]);
   useFrame((state) => {
     applyIdle(rig, stance, state.clock.elapsedTime, animate ? 1 : 0);
   });
 
-  return <primitive object={rig.root} />;
+  return <primitive object={rig.root} visible={textures !== null} />;
 }
 
 export function HumanAvatar(props: HumanAvatarProps) {
