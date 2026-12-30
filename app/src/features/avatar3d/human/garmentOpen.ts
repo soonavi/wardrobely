@@ -38,8 +38,10 @@ export function openSwing(rest: GarmentRest, fronts: [number, number]): Float32A
     // 1 at the front edge, 0 at the side seam.
     const w = 1 - smooth(pos[i * 3] * sign, 0.0, side * 0.95);
     out[i * 3] = sign * gap * w;
-    // Cloth pushed sideways stands away from the body a little.
-    out[i * 3 + 2] = gap * 0.22 * 4 * w * (1 - w);
+    // Cloth pushed sideways stands away from the body, most over the chest,
+    // which it would otherwise be pushed into.
+    const chest = smooth(down, 0.08, 0.3) * (1 - 0.6 * smooth(down, 0.4, 0.8));
+    out[i * 3 + 2] = gap * 0.22 * 4 * w * (1 - w) + 0.03 * chest * w;
   }
   return out;
 }

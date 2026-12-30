@@ -69,6 +69,7 @@ class Suit:
 
         self.tights = helper("helper-tights")
         self.skirt = helper("helper-skirt")
+        self.tights_mesh = geom.TriMesh(ctx.P0, ctx.group_tris("helper-tights"))
 
     # -- fields (recomputed from positions, so they survive clipping) ------
     def t_arm(self, V):
@@ -305,7 +306,7 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     top = tops.base_top(suit, suit.y_underbust - 0.045)
     bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, min_gap=0.003)
     return {
-        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "skin": True}),
+        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "skin": True, "relax": [top.chest, 24]}),
         "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}}),
     }
 
@@ -313,8 +314,8 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
 # --------------------------------------------------------------------------
 # part emission
 # --------------------------------------------------------------------------
-def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] | None = None,
-                  reach: float = 0.03, border: float = 0.03) -> list[list[int]]:
+def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] | None = None, lapels: bool = False,
+                  reach: float = 0.03, border: float = 0.03, sleeveless: bool = False) -> list[list[int]]:
     """Vertices safely under this garment, as [start, end) runs of MH ids: of
     the body, and of the tights that other garments are bound to, so the runtime
     can drop the skin and the parts of inner garments that nobody can see.
@@ -323,7 +324,14 @@ def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] |
     so removing the skin there can never show a hole at a cuff or hem.
     """
     body_ids = np.union1d(np.unique(suit.body.tris), np.unique(suit.ctx.group_tris("helper-tights")))
+    # never a neck or a hand: they come out of an opening on every body
+    rig = suit.ctx.rig
+    out = np.array([n.startswith(("neck", "head", "hand", "thumb", "index", "middle", "ring", "pinky") + (("upperarm",) if sleeveless else ())) for n in rig.names])
+    body_ids = body_ids[(rig.weights[body_ids] * out[rig.joints[body_ids]]).sum(axis=1) < 0.15]
     P = suit.ctx.P0[body_ids]
+    if lapels:                      # what the V of a coat shows
+        shown = (P[:, 2] > suit.torso_z) & (np.abs(P[:, 0]) < 0.11) & (P[:, 1] > suit.y_chest - 0.14)
+        body_ids, P = body_ids[~shown], P[~shown]
     lo, hi = c.V.min(axis=0) - reach, c.V.max(axis=0) + reach
     cand = np.all((P >= lo) & (P <= hi), axis=1)
     if not cand.any():
@@ -368,6 +376,16 @@ def _layer(suit: Suit, table: dict[str, tuple[Cloth, dict]], gap: float = 0.003,
                 continue
             push = np.zeros(len(c.V))
             normals = c.normals()
+            if "shell" in m:
+                # away from the body, so both sides of a collar move together
+                t, _, _ = suit.body.closest(c.V, k=8)
+                normals = geom.unit(geom.face_normals(suit.body.P, suit.body.tris[t]))
+                near = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]], c.T[:, [2, 0]]])
+                for _ in range(8):
+                    acc = normals.copy()
+                    np.add.at(acc, near[:, 0], normals[near[:, 1]])
+                    np.add.at(acc, near[:, 1], normals[near[:, 0]])
+                    normals = geom.unit(acc)
             for i in inner:
                 mesh = geom.TriMesh(i.V, i.T)
                 t, _, q = mesh.closest(c.V, k=8)
@@ -465,7 +483,7 @@ def garment_parts(ctx) -> list[Part]:
     parts = []
     for name, (c, meta) in table.items():
         shell = meta.pop("shell", None)
-        c = c if shell else c.compact()
+        c = c if shell or meta.get("skin") else c.compact()
         cut = meta.pop("cut", None)
         seam = meta.pop("seam", None)
         if cut:
@@ -485,9 +503,10 @@ def garment_parts(ctx) -> list[Part]:
             material=Material("BaseLayer" if is_base else "Cloth",
                               color=(0.80, 0.78, 0.75, 1) if is_base else (0.55, 0.57, 0.62, 1),
                               roughness=0.85, double_sided=True, role="base" if is_base else "cloth"),
-            kind="base" if is_base else "garment", bind_surface="body" if skin else "drape" if meta.get("skirt") else "tights", visible=is_base,
+            kind="base" if is_base else "garment", bind_surface="vest" if skin else "drape" if meta.get("skirt") else "tights", visible=is_base,
             # World-axis offsets: cloth that hangs centimetres off the body must
             # not swing every time the triangle under it tilts.
-            meta={"id": name, **meta, **({} if skin else {"offset": "world"}), "hides": _hidden_verts(suit, c, meta.get("skirt", False), seam)},
+            meta={"id": name, **meta, **({} if skin else {"offset": "world"}), "hides": _hidden_verts(suit, c, meta.get("skirt", False), seam, meta["slot"] == "outer",
+                                                                                          border=0.014 if "relax" in meta else 0.03, sleeveless="relax" in meta)},
         ))
     return parts

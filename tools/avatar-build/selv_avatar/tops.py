@@ -39,7 +39,7 @@ def ramp(x, a, b):
 class Source:
     """One garment of the CC0 pack, still in its own shape and UVs."""
 
-    def __init__(self, suit, name: str, keep, fine: bool = False):
+    def __init__(self, suit, name: str, keep, fine: bool = False, collar: float | None = None):
         self.folder, self.name = cc0_folder(suit.ctx.system, "clothes", name), name
         p = Proxy(suit.ctx, self.folder)
         c = p.quad_uvs
@@ -54,6 +54,7 @@ class Source:
         for i in np.unique(isl):
             f = isl == i
             mine[f] = keep(c[f].reshape(-1, 2).mean(axis=0), int(f.sum()), p.V[p.quads[f]].reshape(-1, 3).mean(axis=0))
+        mine &= ~self.lining(suit, p, collar)
         p.quads, p.quad_uvs = p.quads[mine], p.quad_uvs[mine]
         if fine:
             q = Proxy.__new__(Proxy)
@@ -70,6 +71,21 @@ class Source:
         near = cKDTree(suit.tights.V).query(on)[1]
         attrs["arm"] = suit.tights.attrs["arm"][near]
         self.cloth = Cloth(P.copy(), p.tris, attrs)
+
+    @staticmethod
+    def lining(suit, p: Proxy, collar: float | None) -> np.ndarray:
+        """Cloth turned to the inside of hems, cuffs and plackets. We turn our
+        own edges, and easing the garment would push this layer through it.
+        A collar's underside is wanted: everything on the body above
+        `collar`, measured from the chest, stays."""
+        mid = p.V[p.quads].mean(axis=1)
+        n = np.cross(p.V[p.quads[:, 2]] - p.V[p.quads[:, 0]], p.V[p.quads[:, 3]] - p.V[p.quads[:, 1]])
+        t, _, _ = suit.body.closest(mid, k=10)
+        out = geom.face_normals(suit.body.P, suit.body.tris[t])
+        inward = np.einsum("ij,ij->i", geom.unit(n), geom.unit(out)) < 0.05
+        if collar is not None:
+            inward &= (mid[:, 1] < suit.y_chest + collar) | (np.abs(mid[:, 0]) > 0.2)
+        return inward
 
     def normals(self) -> np.ndarray:
         img = detail.read(os.path.join(self.folder, self.name + "_normal.png"), 2048)[..., :2] * 2 - 1
@@ -138,33 +154,100 @@ class Edges:
         return cKDTree(np.concatenate(pts)).query(P)[0] if pts else np.full(len(P), 9.0)
 
 
-def rim(c: Cloth, thick: float, deep: float = 0.012) -> Cloth:
+def close_holes(c: Cloth, most: float = 0.05) -> Cloth:
+    """Buttonholes and the like, filled where they are."""
+    e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]], c.T[:, [2, 0]]])
+    _, inv, count = np.unique(np.sort(e, axis=1), axis=0, return_inverse=True, return_counts=True)
+    e = e[count[inv.ravel()] == 1]
+    n = len(c.V)
+    _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
+    V, T, attrs = [c.V], [c.T], {k: [v] for k, v in c.attrs.items()}
+    for i in np.unique(lab[e[:, 0]]):
+        ring = e[lab[e[:, 0]] == i]
+        ids = np.unique(ring)
+        if np.ptp(c.V[ids], axis=0).max() > most or len(ids) < 3 or (c.attrs["arm"][ids].mean() > 0.6 and np.ptp(c.V[ids], axis=0).max() > 0.035):
+            continue
+        at = sum(len(x) for x in V)
+        V.append(c.V[ids].mean(axis=0)[None])
+        for k, v in c.attrs.items():
+            attrs[k].append([v[ids].mean()])
+        T.append(np.stack([ring[:, 1], ring[:, 0], np.full(len(ring), at)], axis=1))
+    return Cloth(np.concatenate(V), np.concatenate(T), {k: np.concatenate(v) for k, v in attrs.items()})
+
+
+def trim(suit, c: Cloth, by: float = 0.012) -> Cloth:
+    """Cut every opening again, `by` inside where it was: one even line."""
+    e = Edges(suit, c)
+    return clip(c, np.minimum.reduce([e.far(k, c.V) for k in ("hem", "cuff", "neck")]) - by)
+
+
+def even(suit, c: Cloth, order: int = 4, kinds=("neck", "hem"), reach: float = 0.035) -> None:
+    """Draw each round opening as the one smooth curve it was cut to be; the
+    cloth behind follows, less and less."""
+    with Welded(c) as w:
+        e = np.sort(np.concatenate([w.T[:, [0, 1]], w.T[:, [1, 2]], w.T[:, [2, 0]]]), axis=1)
+        e, count = np.unique(e, axis=0, return_counts=True)
+        b = np.unique(e[count == 1])
+        edges = Edges(suit, w)
+        for kind in kinds:
+            for line in edges.kinds[kind]:
+                mine = b[cKDTree(line).query(w.V[b])[0] < 1e-6]
+                p = w.V[mine]
+                m = line.mean(axis=0)
+
+                def basis(q):
+                    a = np.arctan2(q[:, 0] - m[0], q[:, 2] - m[2])
+                    return np.stack([np.ones(len(a))] + [g(k * a) for k in range(1, order + 1) for g in (np.cos, np.sin)], axis=1)
+                fit = basis(p) @ np.linalg.lstsq(basis(line), line, rcond=None)[0]
+                d, i = cKDTree(p).query(w.V, k=min(8, len(p)))
+                pull = 1 / (d + 1e-3) ** 2
+                move = ((fit - p)[i] * (pull / pull.sum(axis=1, keepdims=True))[..., None]).sum(axis=1)
+                step = move * (1 - ramp(d[:, 0], 0.0, reach))[:, None]
+                step[mine] = fit - p
+                w.V = w.V + step
+
+
+def biggest(c: Cloth) -> Cloth:
+    """Without any slivers a cut left behind."""
+    ids = Welded(c).ids
+    e = ids[np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]]])]
+    n = ids.max() + 1
+    _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
+    of = lab[ids[c.T[:, 0]]]
+    return Cloth(c.V, c.T[of == np.bincount(of).argmax()], c.attrs).compact()
+
+
+def rim(c: Cloth, thick: float, deep: float = 0.007) -> Cloth:
     """Turn every edge under, so cloth has a thickness and an inside."""
     first, ids = weld_ids(c)
     w = Welded(c).surface()
     normal = w.normals()[ids]
     T = c.T
     e = np.concatenate([T[:, [0, 1]], T[:, [1, 2]], T[:, [2, 0]]])
-    opposite = np.concatenate([T[:, 2], T[:, 0], T[:, 1]])
     key = np.sort(ids[e], axis=1)
     _, inv, count = np.unique(key, axis=0, return_inverse=True, return_counts=True)
-    out = count[inv.ravel()] == 1
-    e, opposite = e[out], opposite[out]
-    # which way is into the garment, averaged at each welded vertex
-    mid = 0.5 * (c.V[e[:, 0]] + c.V[e[:, 1]])
-    along = geom.unit(c.V[e[:, 1]] - c.V[e[:, 0]])
-    into = c.V[opposite] - mid
-    into = geom.unit(into - np.einsum("ij,ij->i", into, along)[:, None] * along)
+    made = c.attrs["plain"] > 0                       # buttons and cords are solid already
+    out = (count[inv.ravel()] == 1) & ~made[e[:, 0]]
+    e = e[out]
+    # Which way is into the garment: square to the edge, on its left. Longer
+    # edges count for more, so slivers left by a cut do not fray it.
+    along = c.V[e[:, 1]] - c.V[e[:, 0]]
+    into = np.cross(normal[e[:, 0]] + normal[e[:, 1]], along)
     acc = np.zeros((ids.max() + 1, 3))
     for k in (0, 1):
         np.add.at(acc, ids[e[:, k]], into)
+    for _ in range(4):
+        spread = acc.copy()
+        for a, b in ((0, 1), (1, 0)):
+            np.add.at(spread, ids[e[:, a]], 0.5 * acc[ids[e[:, b]]])
+        acc = spread
     used = np.unique(e)
     into = geom.unit(acc)[ids[used]]
     n, k = len(c.V), len(used)
     at = np.zeros(n, dtype=np.int64)
     at[used] = np.arange(k)
     ring1 = c.V[used] - normal[used] * thick
-    ring2 = ring1 + into * deep - normal[used] * 0.0005
+    ring2 = ring1 + into * deep - normal[used] * 0.0012
     a, b = e[:, 0], e[:, 1]
     a1, b1, a2, b2 = n + at[a], n + at[b], n + k + at[a], n + k + at[b]
     quads = [np.stack(t, 1) for t in ((b, a, a1), (b, a1, b1), (b1, a1, a2), (b1, a2, b2))]
@@ -217,7 +300,8 @@ def repack(c: Cloth, gap: float = 0.006) -> None:
 # shaping
 # --------------------------------------------------------------------------
 def ease(suit, c: Cloth, out: float, loose: float = 0.0, relax: int = 0, taper: float = 0.03,
-         gather: float = 0.0, body: float | None = None) -> None:
+         gather: float = 0.0, body: float | None = None, settle: float = 1.0,
+         collar: bool = False, arms: float = 0.0) -> None:
     """Stand the cloth off by `out`, let it hang, and draw it in again over the
     last `gather` metres before the hem and cuffs, as ribbing does."""
     w = Welded(c)
@@ -228,7 +312,7 @@ def ease(suit, c: Cloth, out: float, loose: float = 0.0, relax: int = 0, taper: 
         near = np.minimum(e.far("hem", s.V), e.far("cuff", s.V))
         near = np.minimum(near, 0.02 + e.far("neck", s.V))
         amount = np.ones(len(s.V)) if gather <= 0 else 0.35 + 0.65 * ramp(near, 0.0, gather)
-        s.V = s.V + s.normals() * (out * amount)[:, None]
+        s.V = s.V + s.normals() * ((out + arms * ramp(s.attrs["arm"], 0.5, 0.8)) * amount)[:, None]
         if loose:
             torso = 1.0 - ramp(s.attrs["arm"], 0.25, 0.6)
             before = s.V.copy()
@@ -236,6 +320,21 @@ def ease(suit, c: Cloth, out: float, loose: float = 0.0, relax: int = 0, taper: 
             s.V = before + (s.V - before) * np.minimum(amount * 1.0, 1.0)[:, None]
             smooth(s, iterations=3, lam=0.45)
         push_out(s, suit.body, out if body is None else body)
+        # Cloth lies on the top of the shoulder; left standing off it there, it
+        # turns into a pad when the arms come down.
+        _, _, q = suit.body.closest(s.V, k=10)
+        off = s.V - q
+        far = np.linalg.norm(off, axis=1)
+        joint = np.min([np.linalg.norm(s.V - suit.shoulder[k], axis=1) for k in "lr"], axis=0)
+        lie = ramp(s.normals()[:, 1], 0.0, 0.5) * (1 - ramp(joint, 0.13, 0.25)) * settle
+        if collar:
+            lie *= ramp(np.abs(s.V[:, 0]), 0.10, 0.15)
+        want = 0.0055 + 0.3 * out
+        before = s.V.copy()
+        s.V = s.V - off / np.maximum(far, 1e-9)[:, None] * (np.maximum(far - want, 0) * lie)[:, None]
+        moved = Cloth(s.V.copy(), s.T)
+        smooth(moved, iterations=4, lam=0.45)
+        s.V += (moved.V - s.V) * ramp(np.linalg.norm(s.V - before, axis=1), 0, 0.002)[:, None]
 
 
 def cut_sleeves(suit, c: Cloth) -> Cloth:
@@ -243,7 +342,7 @@ def cut_sleeves(suit, c: Cloth) -> Cloth:
     side = np.abs(c.V[:, 0])
     x = abs(float(suit.shoulder["l"][0]))
     y = float(suit.shoulder["l"][1])
-    return clip(c, x - 0.012 + 0.05 * ramp(y - c.V[:, 1], 0.03, 0.14) - side)
+    return clip(c, x - 0.040 + 0.055 * ramp(y - c.V[:, 1], 0.03, 0.14) - side)
 
 
 def button(at: np.ndarray, out: np.ndarray, r: float = 0.0055, n: int = 14) -> Cloth:
@@ -288,6 +387,11 @@ def fixed(suit, add: Cloth, trim: bool, anchor: np.ndarray | None = None, uv=Non
     return add
 
 
+def hangs_from(c: Cloth, p: np.ndarray) -> np.ndarray:
+    i = cKDTree(c.V).query(p)[1]
+    return np.array([c.attrs[k][i] for k in ON])
+
+
 def front_points(c: Cloth, ys, x: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     """Points on the outside of the chest at the given heights."""
     w = Welded(c).surface()
@@ -295,6 +399,7 @@ def front_points(c: Cloth, ys, x: float = 0.0) -> tuple[np.ndarray, np.ndarray]:
     hit, P, t = m.raycast(np.stack([np.full(len(ys), x), ys, np.full(len(ys), 0.6)], axis=1), np.array([0, 0, -1.0]))
     n = geom.face_normals(w.V, w.T[t])
     n = geom.unit(np.where(n[:, 2:] < 0, -n, n))
+    hit &= P[:, 2] > np.median(w.V[:, 2])           # not the inside of the back, through a gap
     return P[hit], n[hit]
 
 
@@ -315,7 +420,7 @@ def hood(suit, c: Cloth) -> Cloth:
     b = 0.5 * (1 + np.cos(th))
     back = b ** 1.6
     # the section, front and back: (out, up) in centimetres
-    F = np.array([(-0.2, -1.0), (-0.3, 0.6), (-0.1, 1.9), (0.5, 2.5), (1.3, 2.4), (2.0, 1.6), (2.4, 0.5), (2.5, -0.6), (2.2, -1.5), (1.7, -2.1), (1.2, -2.3)])
+    F = np.array([(-0.2, -1.0), (-0.3, 0.6), (-0.1, 1.9), (0.5, 2.5), (1.3, 2.4), (2.0, 1.6), (2.4, 0.5), (2.5, -0.6), (2.2, -1.5), (1.5, -2.0), (0.4, -1.7)])
     B = np.array([(-0.4, -0.5), (-0.3, 2.0), (0.4, 4.4), (1.8, 5.6), (3.8, 5.2), (5.8, 2.9), (7.4, -1.2), (8.2, -6.5), (7.6, -11.8), (5.4, -14.8), (2.4, -15.2)])
     K = 33
     s, si = np.linspace(0, 1, K), np.linspace(0, 1, len(F))
@@ -341,7 +446,7 @@ def hood(suit, c: Cloth) -> Cloth:
     if np.einsum("ij,ij->i", h.normals()[at(np.arange(A), 16)], out).mean() < 0:
         h.T = h.T[:, ::-1].copy()
     w = Welded(c).surface()
-    lay = np.tile(ramp(s, 0.35, 0.7), A) > 0.3
+    lay = np.tile((s > 0.5) & (s < 0.92), A)
     under = Cloth(h.V[lay], np.zeros((0, 3), dtype=np.int64))
     push_out(under, geom.TriMesh(w.V, w.T), 0.004, passes=2)
     h.V[lay] = under.V
@@ -403,6 +508,7 @@ class Sheet:
         # how far inside its pattern piece each texel is: seams are where pieces meet
         self.metre = float(np.median(np.sqrt(self.lu * self.lv))) / size
         self.inset = ndi.distance_transform_edt(self.used)[self.used] * self.metre
+        self.grain = self.at(uv) * size * self.metre
         self.edges = Edges(suit, solid)
         self.hem, self.cuff, self.neck = (self.edges.far(k, self.P) for k in ("hem", "cuff", "neck"))
         self.front = self.N[:, 2] > 0.1
@@ -448,7 +554,7 @@ class Sheet:
         it, and each thread stands up."""
         line = np.exp(-(((far - at) / 0.0016) ** 2))
         self.h -= 0.0008 * line
-        self.shade *= 1 - 0.14 * line
+        self.shade *= 1 - 0.09 * line
         if along is not None:
             self.h += 0.0006 * line * ramp(np.cos(2 * np.pi * along / gauge), -0.2, 0.5)
 
@@ -465,7 +571,7 @@ class Sheet:
     def round_neck(self):
         c = np.concatenate(self.edges.kinds["neck"]).mean(axis=0)
         a = np.arctan2(self.P[:, 0] - c[0], self.P[:, 2] - c[2])
-        return a * 0.075
+        return a * 0.468 / (2 * np.pi)
 
     def round_torso(self):
         """Distance round the body at this height, near enough for ribbing."""
@@ -478,6 +584,7 @@ class Sheet:
         x, zz = (np.interp(table, ha[o], hem[o, k], period=2 * np.pi) for k in (0, 2))
         x, zz = ndi.gaussian_filter1d(x, 4, mode="wrap"), ndi.gaussian_filter1d(zz, 4, mode="wrap")
         s = np.concatenate([[0], np.hypot(np.diff(x), np.diff(zz)).cumsum()])
+        s *= max(round(s[-1] / 0.195), 1) * 0.195 / s[-1]     # whole ribs, of any gauge used here
         return np.interp(a, table, s)
 
     def round_arm(self):
@@ -489,13 +596,13 @@ class Sheet:
             i = geom.unit(np.cross(d, [0, 0, 1.0]))
             j = np.cross(d, i)
             r = self.P[m] - a
-            out[m] = np.arctan2(r @ j, r @ i) * 0.037
+            out[m] = np.arctan2(r @ j, r @ i) * 0.234 / (2 * np.pi)
         return out
 
     def patch(self, shape, high: float = 0.0016, edge: float = 0.0018) -> None:
         """Something sewn on: `shape` is metres inside its outline."""
         self.h += high * ramp(shape, -edge, edge)
-        self.shade *= 1 - 0.30 * np.exp(-(((shape + edge) / 0.0028) ** 2))
+        self.shade *= 1 - 0.20 * np.exp(-(((shape + edge) / 0.0028) ** 2))
 
     # -- and out -------------------------------------------------------
     def finish(self, path: str, hollow, relief: float = 1.0) -> int:
@@ -513,9 +620,10 @@ class Sheet:
         curve = ndi.gaussian_filter(curve, 1.5)[self.used]
         shade = self.shade * np.clip(1 + 0.22 * curve, 0.72, 1.12) * self.at(hollow)
         img = detail.pack(self.image(lean * 0.5 + 0.5, 0.5), self.image(shade), self.used)
+        img[ndi.distance_transform_edt(~self.used) > 10] = (0.5, 0.5, 0.8)
         k = int(np.ceil(PLAIN * self.size)) + 1
         img[:k, :k] = (0.5, 0.5, 0.8)
-        return detail.save(path, img)
+        return detail.save(path, img, 78 if self.size > 1024 else 88)
 
 
 def hollows(suit, c: Cloth) -> np.ndarray:
@@ -570,40 +678,46 @@ class Tops:
         shirts05 = np.array([(0.905, 0.60), (0.635, 0.845), (0.705, 0.405), (0.11, 0.80)])
         self.tee06 = Source(suit, "male_casualsuit06", lambda uv, n, p: n != 428)
         self.long02 = Source(suit, "male_casualsuit02", lambda uv, n, p: n != 428, fine=True)
-        self.shirt03 = Source(suit, "male_casualsuit03", lambda uv, n, p: n != 428, fine=True)
-        self.jacket05 = Source(suit, "male_casualsuit05", lambda uv, n, p: n != 428 and np.hypot(*(np.array([uv[0], 1 - uv[1]]) - shirts05).T).min() > 0.035, fine=True)
+        self.shirt03 = Source(suit, "male_casualsuit03", lambda uv, n, p: n != 428, fine=True, collar=0.09)
+        self.jacket05 = Source(suit, "male_casualsuit05", lambda uv, n, p: n != 428 and np.hypot(*(np.array([uv[0], 1 - uv[1]]) - shirts05).T).min() > 0.035, fine=True, collar=0.15)
         # its shirt cuffs are 35-64 quads each, its collar and tie 519 and 143
-        self.suit01 = Source(suit, "male_elegantsuit01", lambda uv, n, p: n in (887, 759, 1453, 452, 512, 544, 28, 35) and not (n == 35 and abs(p[0]) > 0.1))
+        self.suit01 = Source(suit, "male_elegantsuit01", lambda uv, n, p: n in (887, 759, 1453, 452, 512, 544, 28, 35) and not (n == 35 and abs(p[0]) > 0.1), collar=-9.0)
         self.worn01 = Source(suit, "male_casualsuit01", lambda uv, n, p: n in (2000, 896, 850))
 
     # each returns (cloth, meta, painter)
     def tee(self, hem=None, sleeves=True, neck=None, out=0.004, loose=0.55):
         s = self.suit
         c = self.tee06.cloth.copy()
-        ease(s, c, out, loose)
-        if hem is not None:
+        c = trim(s, c)
+        ease(s, c, out, loose, relax=2, arms=0.008)
+        if hem:
             c = clip(c, np.where(c.attrs["arm"] > 0.4, 1.0, (c.V[:, 1] - hem) * 4))
         if not sleeves:
             c = cut_sleeves(s, c)
+        if not neck:
+            even(s, c)
         if neck:
             at, radius = neck
             c = clip(c, np.linalg.norm(c.V - (s.ctx.joint("neck_01") + np.asarray(at)), axis=1) - radius)
+        c = biggest(c)
+        even(s, c)
 
         def paint(k: Sheet):
-            k.creases(self.tee06, 1.0)
+            k.creases(self.tee06, 1.4)
             k.seam(k.inset, 0.0008)
             for far, round_ in ((k.hem, k.round_torso()), (k.cuff, k.round_arm())):
                 k.stitch(far, 0.017, round_)
                 k.stitch(far, 0.021, round_)
             band = 0.016 if sleeves else 0.010
-            k.ribs(1 - ramp(k.neck, band - 0.001, band), k.round_neck(), 0.0042, 0.0006)
+            k.ribs(1 - ramp(k.neck, band - 0.001, band), k.round_neck(), 0.0045, 0.0007)
             k.h += 0.0008 * (1 - ramp(k.neck, band, band + 0.002))
             k.stitch(k.neck, band + 0.0035, k.round_neck())
         return c, paint
 
     def knit(self, out, loose, rib, taper=0.0, relax=5):
-        c = self.long02.cloth.copy()
+        c = trim(self.suit, self.long02.cloth.copy())
         ease(self.suit, c, out, loose, relax=relax, taper=taper, gather=rib * 1.5 if rib else 0.0)
+        even(self.suit, c)
         return c
 
     def folds(self, k: Sheet, amount: float):
@@ -615,12 +729,12 @@ class Tops:
         c = self.knit(0.004, 0.5, 0.0, taper=0.03, relax=2)
 
         def paint(k):
-            self.folds(k, 0.9)
+            self.folds(k, 1.3)
             k.seam(k.inset, 0.0008)
             k.stitch(k.hem, 0.018, k.round_torso())
-            k.ribs(1 - ramp(k.cuff, 0.024, 0.025), k.round_arm(), 0.0042, 0.0006)
+            k.ribs(1 - ramp(k.cuff, 0.024, 0.025), k.round_arm(), 0.0045, 0.0007)
             k.stitch(k.cuff, 0.027)
-            k.ribs(1 - ramp(k.neck, 0.017, 0.018), k.round_neck(), 0.0042, 0.0006)
+            k.ribs(1 - ramp(k.neck, 0.017, 0.018), k.round_neck(), 0.0045, 0.0007)
             k.stitch(k.neck, 0.021, k.round_neck())
         return c, paint
 
@@ -628,18 +742,18 @@ class Tops:
         c = self.knit(0.013, 0.75, 0.065)
 
         def paint(k):
-            self.folds(k, 0.55)
+            self.folds(k, 0.8)
             k.seam(k.inset, 0.0012, 0.004)
             rib = np.maximum.reduce([1 - ramp(k.hem, 0.060, 0.064), 1 - ramp(k.cuff, 0.060, 0.064), 1 - ramp(k.neck, 0.024, 0.027)])
             along = np.where(k.neck < 0.04, k.round_neck(), np.where(k.arm > 0.5, k.round_arm(), k.round_torso()))
-            k.ribs(rib, along, 0.0075, 0.0022)
+            k.ribs(rib, along, 0.0078, 0.0022)
             for far, at in ((k.hem, 0.064), (k.cuff, 0.064), (k.neck, 0.027)):
                 k.seam(np.abs(far - at), 0.0009, 0.003)
             # stocking stitch: columns of little Vs, up the body and along the arm
-            down = np.where(k.arm > 0.5, self.suit.t_arm(k.P) * 0.25, k.P[:, 1])
-            wale = np.where(k.arm > 0.5, k.round_arm(), k.round_torso()) / 0.0062
+            # (pieces are cut on the grain, so it runs straight on the sheet)
+            down, wale = k.grain[:, 1], k.grain[:, 0] / 0.0070
             f = wale - np.floor(wale)
-            tilt = down / 0.0046 + 1.1 * np.abs(f - 0.5) * 2
+            tilt = down / 0.0052 + 1.1 * np.abs(f - 0.5) * 2
             loop = np.sqrt(np.clip(np.sin(np.pi * np.abs(f * 2 % 1)), 0, 1)) * (0.62 + 0.38 * np.cos(2 * np.pi * tilt))
             k.h += (1 - rib) * 0.0011 * loop
             k.shade *= 1 - (1 - rib) * 0.20 * (1 - loop)
@@ -668,7 +782,7 @@ class Tops:
         hem_y = np.concatenate(front.kinds["hem"])[:, 1].mean()
 
         def paint(k):
-            self.folds(k, 0.65)
+            self.folds(k, 1.0)
             k.creases(self.jacket05, 0.25, ramp(k.arm, 0.35, 0.65))
             k.seam(k.inset, 0.0013, 0.004)
             is_hood = k.raw[:, 1] * 0
@@ -689,13 +803,13 @@ class Tops:
     def shirt(self):
         s = self.suit
         c = self.shirt03.cloth.copy()
-        ease(s, c, 0.004, 0.6, taper=0.03)
+        ease(s, c, 0.004, 0.6, taper=0.03, collar=True)
         c.attrs["plain"] = np.zeros(len(c.V))
         ys = np.arange(float(np.concatenate(Edges(s, c).kinds["hem"])[:, 1].min()) + 0.10, s.y_chest + 0.085, 0.082)
         P, N = front_points(c, ys)
         made = [c]
         for p, n in zip(P, N):
-            made.append(fixed(s, button(p + n * 0.0006, n), True, p))
+            made.append(fixed(s, button(p + n * 0.0006, n), True, hangs_from(c, p)))
         c = merge(made)
 
         def paint(k):
@@ -714,7 +828,7 @@ class Tops:
             # one chest pocket, on the wearer's left
             y0 = s.y_chest - 0.045
             px, py = x - 0.088, k.P[:, 1] - y0
-            pocket = np.minimum.reduce([0.052 - np.abs(px), 0.058 - py, py + 0.060 - 0.24 * np.abs(px)])
+            pocket = np.minimum.reduce([0.047 - np.abs(px), 0.052 - py, py + 0.056 - 0.24 * np.abs(px)])
             k.patch(np.where(front, pocket, -1), 0.0014)
             k.stitch(np.where(front, pocket, -1), 0.0045, x + k.P[:, 1])
             k.stitch(np.where(front & (pocket > 0), 0.058 - py, -1), 0.020, x)
@@ -723,9 +837,24 @@ class Tops:
     def jacket(self):
         s = self.suit
         c = self.jacket05.cloth.copy()
-        ease(s, c, 0.007, 0.3, taper=0.0)
+        ease(s, c, 0.007, 0.3, taper=0.0, collar=True)
+        # the lower pocket flaps stop short of the front: lap them over the gap
+        e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]]])
+        _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(c.V),) * 2), directed=False)
+        for i in np.unique(lab):
+            q = c.V[lab == i]
+            if q[:, 2].min() > s.torso_z and q[:, 1].min() > s.y_waist - 0.15 and np.ptp(q[:, 1]) < 0.09 and q[:, 1].max() < s.y_underbust - 0.05:
+                x = np.abs(q[:, 0])
+                c.V[lab == i, 0] -= np.sign(q[:, 0]) * 0.006 * (1 - ramp(x, x.min(), x.min() + 0.02))
+                c.V[lab == i, 2] += 0.0015
         # it is modelled hanging open: draw the fronts together, one over the other
-        self._close(c, 0.026)
+        self._close(c, 0.043)
+        c.attrs["plain"] = np.zeros(len(c.V))
+        made = [c]
+        P, N = front_points(c, s.y_chest - 0.075 - 0.085 * np.arange(4), x=0.012)
+        for p, n in zip(P, N):
+            made.append(fixed(s, button(p + n * 0.001, n, r=0.0075), True, hangs_from(c, p)))
+        c = merge(made)
 
         def paint(k):
             k.creases(self.jacket05, 1.15)
@@ -747,21 +876,29 @@ class Tops:
             small[lab == i] = np.ptp(c.V[lab == i], axis=0).max() < 0.03
         T = c.T
         c.T = T[~small[T[:, 0]]]
-        c = c.compact()
-        ease(s, c, 0.016, 0.7, taper=-0.10)
+        c = close_holes(c.compact(), 0.14)
+        ease(s, c, 0.016, 0.7, taper=-0.08, settle=0.5, collar=True)
         lengthen(c, s.y_waist - 0.06, s.y_knee + 0.05)
+        hem = np.concatenate([p for p in loops(c)])[:, 1]
+        level = float(hem[hem < hem.min() + 0.08].max()) + 0.004
+        print(f"  coat hem {hem.min():.3f} cut at {level:.3f}")
+        c = clip(c, c.V[:, 1] - level)
+        self._vent(c)
+        for _ in range(2):
+            self._straighten(c, s.y_chest + 0.02)
         with Welded(c) as w:
             smooth(w, iterations=2, lam=0.4)
         c.attrs["plain"] = np.zeros(len(c.V))
         made = [c]
-        P, N = front_points(c, [s.y_waist + 0.075, s.y_waist - 0.035, s.y_waist - 0.145])
+        P, N = front_points(c, [s.y_waist + 0.025, s.y_waist - 0.085, s.y_waist - 0.195], x=0.012)
         for p, m in zip(P, N):
-            b = fixed(s, button(p + m * 0.001, m, r=0.0115), True, p)
+            b = fixed(s, button(p + m * 0.001, m, r=0.0115), True, hangs_from(made[0], p))
             made.append(b)
         c = merge(made)
 
         def paint(k):
-            k.creases(self.jacket05, 0.55, ramp(k.arm, 0.35, 0.65))
+            k.creases(self.jacket05, 0.9, ramp(k.arm, 0.35, 0.65))
+            k.creases(self.tee06, 0.6, 1 - ramp(k.arm, 0.35, 0.65))
             k.creases(self.worn01, 0.30, ramp(k.arm, 0.35, 0.65))
             k.seam(k.inset, 0.0012, 0.003)
             for far in (k.hem, k.cuff):
@@ -774,12 +911,52 @@ class Tops:
             k.seam(back, 0.003, 0.004)
         return c, paint
 
+    def _vent(self, c: Cloth) -> None:
+        """Bring the two sides of the back vent together."""
+        s = self.suit
+        edge = np.concatenate([p for p in loops(c)])
+        edge = edge[(edge[:, 2] < s.torso_z) & (np.abs(edge[:, 0]) < 0.06) & (edge[:, 1] < s.y_waist) & (edge[:, 1] > c.V[:, 1].min() + 0.02)]
+        if not len(edge):
+            return
+        o = np.argsort(edge[:, 1])
+        wide = ndi.maximum_filter1d(np.abs(edge[o, 0]), 25)
+        half = np.interp(c.V[:, 1], edge[o, 1], ndi.gaussian_filter1d(wide, 25), right=0.0) * 1.15 + 0.001
+        x = np.abs(c.V[:, 0])
+        back = c.V[:, 2] < s.torso_z
+        c.V[:, 0] -= np.where(back, np.sign(c.V[:, 0]) * np.minimum(half, x) * (1 - ramp(x, half, half + 0.08)), 0)
+
+    def _straighten(self, c: Cloth, top: float) -> None:
+        """Lay the edge of each front below the collar on one even line."""
+        side = fronts(self.suit, c)
+        y0 = float(c.V[:, 1].min())
+        levels = np.arange(y0, top + 0.10, 0.002)
+        for sign in (1.0, -1.0):
+            T = c.T[(side[c.T] == sign).all(axis=1)]
+            if not len(T):
+                continue
+            a = c.V[np.concatenate([T[:, 0], T[:, 1], T[:, 2]])]
+            b = c.V[np.concatenate([T[:, 1], T[:, 2], T[:, 0]])]
+            p = np.concatenate([a + (b - a) * t for t in np.linspace(0, 1, 12)])
+            k = np.round((p[:, 1] - y0) / 0.002).astype(int)
+            ok = (k >= 0) & (k < len(levels)) & (p[:, 2] > self.suit.torso_z)
+            inner = np.full(len(levels), np.inf)
+            np.minimum.at(inner, k[ok], p[ok, 0] * sign)
+            good = np.isfinite(inner)
+            inner = np.interp(levels, levels[good], inner[good])
+            line = ndi.gaussian_filter1d(ndi.percentile_filter(inner, 15, size=75, mode="nearest"), 16, mode="nearest")
+            mine = (side == sign) & (c.V[:, 1] < top + 0.09)
+            y, x = c.V[mine, 1], c.V[mine, 0] * sign
+            here = np.interp(y, levels, inner)
+            move = (np.interp(y, levels, line) - here) * (1 - ramp(x - here, 0.0, 0.09)) * (1 - ramp(y, top, top + 0.08))
+            c.V[mine, 0] += sign * move
+
     def _close(self, c: Cloth, by: float) -> None:
         side = fronts(self.suit, c)
         w = np.abs(side)
         s = self.suit
         x = np.abs(c.V[:, 0])
         # past the middle at the hem, not at all by the collar
+        by = by * (1 + 0.8 * (1 - ramp(c.V[:, 1], c.V[:, 1].min(), s.y_waist + 0.08)))
         near = 1 - ramp(x, 0.02, 0.15)
         low = 1 - ramp(c.V[:, 1], s.y_chest - 0.05, s.y_chest + 0.10)
         c.V[:, 0] -= side * by * near * low
@@ -818,7 +995,7 @@ SPECS = {
     "jacket": ("outer", "Jacket", 4, 1024, 0.0035),
     "coat": ("outer", "Coat", 4, 1024, 0.0045),
 }
-TRIM = {"shirt": "#E4DFD4", "coat": "#2A2422"}
+TRIM = {"jacket": "#3A3833", "shirt": "#E4DFD4", "coat": "#2A2422"}
 
 
 def build(suit) -> dict[str, tuple[Cloth, dict]]:
@@ -885,31 +1062,48 @@ def finish_part(suit, name: str, c: Cloth, shell: dict, meta: dict) -> dict:
 
 
 def base_top(suit, hem: float) -> Cloth:
-    """The base layer's top is the skin itself, a few millimetres out, so no
-    body shape can come through it."""
-    from .garments import ARM_BONES
-
-    ctx = suit.ctx
-    tris = ctx.group_tris("body")
-    used = np.unique(tris)
-    remap = -np.ones(ctx.mh.base.n, dtype=np.int64)
-    remap[used] = np.arange(len(used))
-    rig = ctx.rig
-    idx = np.array([any(n.startswith(p) for p in ARM_BONES) for n in rig.names])
-    arm = (rig.weights[used] * idx[rig.joints[used]]).sum(axis=1)
-    c = Cloth(ctx.P0[used].copy(), remap[tris], {"arm": arm.astype(np.float64)})
-    c = clip(c, c.V[:, 1] - hem)
+    """The base layer's top. Cut from the tights, which are smooth over the
+    chest on every body, but laid on the skin over the shoulders, where the
+    tights float: bound to the skin there, no shape can come through it."""
+    c = clip(suit.tights.copy(), suit.tights.V[:, 1] - hem)
     c = clip(c, 0.55 - c.attrs["arm"])
     c = cut_sleeves(suit, c)
-    c = clip(c, np.linalg.norm(c.V - (ctx.joint("neck_01") + np.array([0.0, 0.030, 0.040])), axis=1) - 0.105)
-    n = len(c.V)
-    e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]]])
-    _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
-    c.T = c.T[lab[c.T[:, 0]] == np.bincount(lab).argmax()]
-    c = c.compact()
-    smooth(c, iterations=10, lam=0.5)
-    c.V = c.V + c.normals() * 0.0035
-    push_out(c, suit.body, 0.0035)
-    smooth(c, iterations=2, lam=0.4)
-    push_out(c, suit.body, 0.003)
-    return c
+    c = clip(c, np.linalg.norm(c.V - (suit.ctx.joint("neck_01") + np.array([0.0, 0.035, 0.030])), axis=1) - 0.118)
+    c = subdivide(biggest(c))
+    smooth(c, iterations=4, lam=0.5)
+    front = bust(suit, c.V)
+    _, _, q = suit.body.closest(c.V, k=12)
+    off = c.V - q
+    far = np.linalg.norm(off, axis=1)
+    lie = ramp(c.V[:, 1], suit.y_chest + 0.01, suit.y_chest + 0.08)
+    c.V = c.V - off / np.maximum(far, 1e-9)[:, None] * (np.maximum(far - 0.0045, 0) * lie)[:, None]
+    smooth(c, iterations=4, lam=0.45)
+    # clear of the skin, by a swelling so broad that nothing under it is drawn
+    n = c.normals()
+    t, _, q = suit.body.closest(c.V, k=10)
+    d = np.einsum("ij,ij->i", c.V - q, geom.unit(geom.face_normals(suit.body.P, suit.body.tris[t])))
+    lift = np.maximum(0.0045 - d, 0.0)
+    e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]], c.T[:, [2, 0]]])
+    for _ in range(8):
+        acc, deg = lift.copy(), np.ones(len(lift))
+        for a, b in ((0, 1), (1, 0)):
+            np.add.at(acc, e[:, a], lift[e[:, b]])
+            np.add.at(deg, e[:, a], 1)
+        lift = np.maximum(lift * (1 - front), acc / deg)
+    c.V = c.V + n * lift[:, None]
+    push_out(c, suit.body, 0.004 * (1 - front) - 0.05 * front)
+    # the chest first: the app evens that part out again on the shaped body
+    chest = ((c.V[:, 2] > suit.torso_z - 0.02) & (c.V[:, 1] < suit.y_chest + 0.12)
+             & (c.V[:, 1] > float(c.V[:, 1].min()) + 0.02))
+    order = np.argsort(~chest, kind="stable")
+    back = np.empty_like(order)
+    back[order] = np.arange(len(order))
+    out = Cloth(c.V[order], back[c.T])
+    out.chest = int(chest.sum())
+    return out
+
+
+def bust(suit, P: np.ndarray) -> np.ndarray:
+    """1 on the front of the chest, 0 by the shoulders, sides and back."""
+    return (ramp(P[:, 2], suit.torso_z + 0.01, suit.torso_z + 0.05) * (1 - ramp(np.abs(P[:, 0]), 0.14, 0.18))
+            * (1 - ramp(P[:, 1], suit.y_chest + 0.03, suit.y_chest + 0.09)))

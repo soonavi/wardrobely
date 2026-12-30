@@ -37,6 +37,7 @@ import * as THREE from "three";
 import { BAG_SIZE, layHairOver, liftOverCloth, pressUnderCrown, type Crown, type FitGroup, type Layer } from "./accessoryFit";
 
 import type { GarmentRest } from "./garmentPhoto";
+import { patchLinks, relaxPatch, type Patch } from "./relaxPatch";
 
 export type TargetInfo = {
   /** Change in each body measurement at weight 1.0, in metres / BMI points. */
@@ -89,6 +90,8 @@ type SurfacePart = {
   /** Vertices bound to one point (accessories only), found on first fit. */
   groups?: number[][];
   /** Triangles as built, before any were dropped for being covered. */
+  /** Neighbours, for the part of a garment that is evened out (relaxPatch.ts). */
+  patch?: Patch;
   index0: ArrayLike<number>;
   /** Which garments the dropped triangles are under. */
   coveredKey?: string;
@@ -567,6 +570,8 @@ export class HumanRig {
       arr[k + 1] = wa * p[a + 1] + wb * p[b + 1] + wc * p[c + 1] + lx * f[1] + ly * f[4] + lz * f[7];
       arr[k + 2] = wa * p[a + 2] + wb * p[b + 2] + wc * p[c + 2] + lx * f[2] + ly * f[5] + lz * f[8];
     }
+    const relax = this.partInfo.get(mesh.name)?.relax as [number, number] | undefined;
+    if (relax) relaxPatch(arr, (part.patch ??= patchLinks(part.index0, relax[0])), relax[1]);
     pos.needsUpdate = true;
     recomputeNormals(mesh.geometry, part.weld);
     part.stale = false;

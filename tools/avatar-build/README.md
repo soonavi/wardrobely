@@ -55,7 +55,8 @@ same files from a Linux distribution's `makehuman-data` package**: that copy is
 labelled AGPL.
 
 Beards, buzz cuts, the bun, glasses, earrings and every garment are **generated
-by this code**. No clothing asset is licensed in.
+by this code**. The tops, jacket and coat are cut from
+six garments of the CC0 system assets; none of their colour images are used.
 
 ### The "non-commercial assets" question, answered
 
@@ -137,6 +138,8 @@ selv_avatar/
   textures.py  the JPGs
   head.py      the head in polar form: hats and the hairline
   cloth.py     clip / subdivide / smooth / hang
+  tops.py      tops and outerwear, cut from modelled garments and finished here
+  detail.py    the packed relief + shade image each of them ships with
   garments.py  the 22 templates and the base layer
   extras.py    glasses, earrings, beard outlines
   accessories.py  wardrobe accessories: hats, bags, belt, scarf, necklace, watch

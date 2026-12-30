@@ -60,6 +60,18 @@ class Context:
         inner = below & (np.abs(c[:, 0]) < 0.25) & ((n[:, 0] * np.sign(c[:, 0]) < -0.35) | (n[:, 1] < -0.3))
         return tris[~inner]
 
+    def vest_tris(self) -> np.ndarray:
+        """The skin, but round the chest the tights: a vest lies against
+        the shoulders and spans the bust, whatever the body's shape."""
+        tris = self.group_tris("body")
+        tights = self.group_tris("helper-tights")
+        waist, top = self.joint("spine_02")[1] - 0.03, self.joint("upperarm_l")[1] - 0.06
+
+        def chest(t):
+            c = self.P0[t].mean(axis=1)
+            return (np.abs(c[:, 0]) < 0.24) & (c[:, 1] > waist) & (c[:, 1] < top)
+        return np.concatenate([tris[~chest(tris)], tights[chest(tights)]])
+
     def surface(self, name: str) -> geom.TriMesh:
         if name not in self._surfaces:
             tris = {
@@ -70,6 +82,7 @@ class Context:
                 "hairguide": lambda: self.group_tris("helper-hair"),
                 "hair": lambda: np.concatenate([self.head_tris(), self.group_tris("helper-hair")]),
                 "drape": self.drape_tris,
+                "vest": self.vest_tris,
                 "eye_l": lambda: self.group_tris("helper-l-eye"),
                 "eye_r": lambda: self.group_tris("helper-r-eye"),
             }[name]()
