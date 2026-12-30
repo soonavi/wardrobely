@@ -18,6 +18,7 @@ import {
 import { GARMENT_TEMPLATES, templatePartName } from "../garmentTemplates";
 import { applyHumanLook, buildHumanLook } from "../humanLook";
 import { STANCE_POSE } from "../humanPose";
+import { surfaceFor } from "../humanSurface";
 import { HumanRig, type HumanManifest } from "../humanRig";
 import { DEFAULT_HUMAN_SHAPE, predictMetrics, resolveShapeWeights } from "../humanShape";
 import { loadAvatarScene, readGltfJson } from "./loadAvatar";
@@ -61,7 +62,7 @@ describe("selv-human.glb (the file)", () => {
 
   it("embeds no textures", () => {
     // Embedded images go through a blob -> base64 -> temp-file path on React
-    // Native that is known to be fragile. The avatar is vertex-coloured.
+    // Native that is known to be fragile. The avatar's images are separate files.
     expect(json.images ?? []).toHaveLength(0);
     expect(json.textures ?? []).toHaveLength(0);
   });
@@ -90,9 +91,15 @@ describe("selv-human.glb (the file)", () => {
   });
 
   it("has a part for every option the character creator offers", () => {
-    for (const { id } of HAIR_STYLES) if (id !== "bald") expect(nodeNames).toContain(`Hair_${id}`);
+    for (const { id } of HAIR_STYLES) if (id !== "bald" && id !== "buzz") expect(nodeNames).toContain(`Hair_${id}`);
     for (const { id } of EYEBROW_STYLES) expect(nodeNames).toContain(`Brows_${id}`);
-    for (const { id } of FACIAL_HAIR_STYLES) if (id !== "none") expect(nodeNames).toContain(`Beard_${id}`);
+    // Buzz cuts and beards are painted on the skin rather than modelled.
+    const painted = (c: Partial<typeof DEFAULT_CUSTOMIZATION>) => surfaceFor({ ...DEFAULT_CUSTOMIZATION, ...c });
+    expect(painted({ hairStyle: "buzz" }).scalp).toBeGreaterThan(painted({ hairStyle: "bald" }).scalp);
+    for (const { id } of FACIAL_HAIR_STYLES) {
+      const { beard, goatee, mustache } = painted({ facialHair: id });
+      expect({ id, grows: beard + goatee + mustache > 0 }).toEqual({ id, grows: id !== "none" });
+    }
     for (const { id } of ACCESSORIES) if (id !== "none") expect(nodeNames).toContain(`Acc_${id}`);
   });
 
@@ -119,6 +126,35 @@ describe("selv-human.glb (the file)", () => {
 
 describe("HumanRig on the real asset", () => {
   jest.setTimeout(60_000);
+
+  it("lays long hair over the clothes, and lets it back when they come off", async () => {
+    const rig = await makeRig();
+    const long = { ...DEFAULT_CUSTOMIZATION, hairStyle: "longStraight" as const };
+    applyHumanLook(rig, buildHumanLook(long));
+    const bare = Float32Array.from(positions(rig, "Hair_longStraight"));
+    applyHumanLook(rig, buildHumanLook(long, { top: { color: "#fff", name: "Hoodie", category: "top" } }));
+    const over = positions(rig, "Hair_longStraight");
+    let moved = 0;
+    for (let i = 0; i < bare.length; i += 3) moved = Math.max(moved, Math.hypot(over[i] - bare[i], over[i + 2] - bare[i + 2]));
+    expect(moved).toBeGreaterThan(0.01);
+    // Never by so much that it leaves the shoulders.
+    expect(moved).toBeLessThan(0.12);
+    applyHumanLook(rig, buildHumanLook(long));
+    expect(positions(rig, "Hair_longStraight")).toEqual(bare);
+  });
+
+  it("drops what an outer layer covers and restores it afterwards", async () => {
+    const rig = await makeRig();
+    const top = { color: "#fff", name: "Tee", category: "top" as const };
+    const triangles = () => rig.parts.get("G_tee")!.geometry.getIndex()!.count;
+    applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION, { top }));
+    const alone = triangles();
+    const outer = { color: "#a85", name: "Sweater", category: "outerwear" as const };
+    applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION, { top, outer }));
+    expect(triangles()).toBeLessThanOrEqual(alone);
+    applyHumanLook(rig, buildHumanLook(DEFAULT_CUSTOMIZATION, { top }));
+    expect(triangles()).toBe(alone);
+  });
 
   it("starts as a person of ordinary height standing on the ground", async () => {
     const rig = await makeRig();
@@ -270,7 +306,7 @@ describe("HumanRig on the real asset", () => {
     const { missing, unknownTargets } = applyHumanLook(rig, look);
     expect(missing).toEqual([]);
     expect(unknownTargets).toEqual([]);
-    for (const name of ["Hair_curly", "Beard_full", "Acc_glasses", "G_hoodie", "G_jeans", "Brows_natural"]) {
+    for (const name of ["Hair_curly", "Acc_glasses", "G_hoodie", "G_jeans", "Brows_natural"]) {
       expect({ name, visible: rig.parts.get(name)!.visible }).toEqual({ name, visible: true });
     }
     // Covered by the hoodie and the jeans, so the base layer comes off.

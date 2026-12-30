@@ -94,3 +94,23 @@ def blend_weights(rig: Rig, mh_ids: np.ndarray, bary: np.ndarray) -> tuple[np.nd
     w = np.take_along_axis(out, top, axis=1)
     w = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-12)
     return np.where(w > 0, top, 0).astype(np.uint8), w.astype(np.float32)
+
+
+def share_legs(rig: Rig, joints: np.ndarray, weights: np.ndarray, x: np.ndarray,
+               half: float = 0.12) -> tuple[np.ndarray, np.ndarray]:
+    """Skin weights for a skirt: one tube round two legs. Whatever weight the
+    legs carry is split between the thighs by how far across the body the
+    point is, so the front stays flat instead of creasing where left meets right."""
+    out = np.zeros((len(joints), len(rig.names)))
+    np.add.at(out, (np.arange(len(joints))[:, None], joints), weights)
+    leg = [i for i, n in enumerate(rig.names) if n.startswith(("thigh", "calf", "foot", "ball"))]
+    total = out[:, leg].sum(axis=1)
+    out[:, leg] = 0.0
+    t = np.clip(0.5 + x / (2 * half), 0.0, 1.0)
+    left = t * t * (3 - 2 * t)
+    out[:, rig.names.index("thigh_l")] = total * left
+    out[:, rig.names.index("thigh_r")] = total * (1 - left)
+    top = np.argsort(-out, axis=1)[:, :MAX_INFLUENCES]
+    w = np.take_along_axis(out, top, axis=1)
+    w = w / np.maximum(w.sum(axis=1, keepdims=True), 1e-12)
+    return np.where(w > 0, top, 0).astype(np.uint8), w.astype(np.float32)

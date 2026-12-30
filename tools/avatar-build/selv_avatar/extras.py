@@ -1,19 +1,13 @@
-"""Facial hair, glasses and earrings - the remaining options of the creator."""
+"""Glasses and earrings, and where on the face each beard grows (textures.py paints them)."""
 from __future__ import annotations
 
 import numpy as np
 from PIL import Image
-from scipy.spatial import cKDTree
 
 from . import geom
-from .cloth import Cloth, clip, smooth, subdivide
-from .hair import tube
+from .cloth import Cloth
+from .head import tube
 from .parts import Material, Part
-
-
-def _ss(x):
-    x = np.clip(x, 0.0, 1.0)
-    return x * x * (3 - 2 * x)
 
 
 class Face:
@@ -47,49 +41,18 @@ class Face:
         self.ear_z = float(ctx.joint("head")[2]) + 0.012
 
 
-def _beard(face: Face, style: str) -> tuple[Cloth, np.ndarray, float]:
-    c = face.cloth.copy()
-    V = c.V
+def beard_field(face: Face, style: str, V: np.ndarray, lips: np.ndarray) -> np.ndarray:
+    """How far inside a beard's outline each point is, in metres; negative outside."""
     x, y, z = np.abs(V[:, 0]), V[:, 1], V[:, 2]
     m, half = face.mouth, face.mouth_half
-    not_lips = 0.35 - c.attrs["lips"]
+    not_lips = (0.35 - lips) * 0.05
     if style == "mustache":
-        f = np.minimum.reduce([y - (face.lip_top + 0.0005), face.nose_base - 0.002 - y, (half + 0.007) - x, not_lips * 0.05])
-        depth = 0.0035
-    elif style == "goatee":
-        f = np.minimum.reduce([(half + 0.006) - x, face.nose_base - 0.003 - y, y - (face.chin_y - 0.014),
-                               z - (m[2] - 0.05), not_lips * 0.05])
-        depth = 0.0045
-    else:  # full / stubble
-        cheek = face.lip_top + 0.006 + 0.058 * np.clip((x - half) / 0.055, 0.0, 1.0) ** 1.3
-        f = np.minimum.reduce([cheek - y, y - (face.chin_y - 0.022), z - (face.ear_z + 0.004), not_lips * 0.05])
-        depth = 0.0006 if style == "stubble" else 0.0055
-    c = clip(c, f)
-    c = subdivide(c)
-    smooth(c, iterations=2, lam=0.4)
-    edge = cKDTree(c.V[c.boundary_verts()])
-    d = edge.query(c.V)[0]
-    alpha = _ss(d / (0.004 if style in ("mustache", "goatee") else 0.008))
-    grow = alpha if style != "stubble" else np.ones(len(d))
-    c.V = c.V + c.normals() * (0.0006 + depth * grow)[:, None]
-    return c, alpha, depth
-
-
-def beard_parts(ctx) -> list[Part]:
-    face = Face(ctx)
-    out = []
-    for style in ("stubble", "mustache", "goatee", "full"):
-        c, alpha, _ = _beard(face, style)
-        a = alpha * (0.42 if style == "stubble" else 1.0)
-        rng = np.random.default_rng(3)
-        lum = 0.9 + 0.2 * rng.random(len(c.V))
-        colors = np.concatenate([np.repeat(lum[:, None], 3, axis=1), a[:, None]], axis=1)
-        out.append(Part(
-            name=f"Beard_{style}", positions=c.V, tris=c.T, colors=colors,
-            material=Material("Beard", color=(0.16, 0.11, 0.08, 1), roughness=0.9, alpha_blend=True, role="beard"),
-            kind="beard", bind_surface="head", visible=False, meta={"id": style},
-        ))
-    return out
+        return np.minimum.reduce([y - (face.lip_top - 0.001), face.nose_base - 0.001 - y, (half + 0.007) - x, z - (m[2] - 0.05), not_lips])
+    if style == "goatee":
+        return np.minimum.reduce([(half + 0.006) - x, face.nose_base - 0.003 - y, y - (face.chin_y - 0.014),
+                                  z - (m[2] - 0.05), not_lips])
+    cheek = face.lip_top + 0.006 + 0.058 * np.clip((x - half) / 0.055, 0.0, 1.0) ** 1.3
+    return np.minimum.reduce([cheek - y, y - (face.chin_y - 0.03), z - (face.ear_z + 0.004), not_lips])
 
 
 def _ring(center, rx, ry, n=28):

@@ -15,6 +15,7 @@ import { applyGarmentPhoto, clearGarmentPhoto, setGarmentOpen } from "./garmentP
 import { pickGarmentTemplate, templatePartName, TEMPLATE_INFO, type GarmentTemplateId } from "./garmentTemplates";
 import type { HumanRig } from "./humanRig";
 import type { GarmentPhotos } from "./useGarmentPhotos";
+import { applyHumanSurface, surfaceFor, type HumanSurface, type HumanTextures } from "./humanSurface";
 import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type EyeShapeId, type FaceShapeId, type HumanShape } from "./humanShape";
 
 export type BodyMeasurements = { heightCm?: number | null; weightKg?: number | null };
@@ -31,6 +32,7 @@ export type HumanLook = {
   roleColors: Record<string, string>;
   garments: WornGarment[];
   shape: HumanShape;
+  surface: HumanSurface;
   /** Equipped slots nothing in the asset can draw (an accessory whose name says nothing about its shape). */
   undrawn: string[];
 };
@@ -38,11 +40,13 @@ export type HumanLook = {
 /** The base layer is tonal and deliberately unbranded: it is underwear, not an outfit. */
 export const BASE_LAYER_COLOR = "#DDD6CC";
 
+// "buzz" is painted on the scalp; see humanSurface.
 const HAIR_PARTS = new Set([
-  "buzz", "short", "sidePart", "bob", "longStraight", "wavy", "curly", "afro", "ponytail", "bun", "braids",
+  "short", "sidePart", "bob", "longStraight", "wavy", "curly", "afro", "ponytail", "bun", "braids",
 ]);
 const BROW_PARTS = new Set(["natural", "arched", "straight", "bold"]);
-const BEARD_PARTS = new Set(["stubble", "mustache", "goatee", "full"]);
+// Stubble too.
+const BEARD_PARTS = new Set<string>();
 const FACES = new Set<FaceShapeId>(["oval", "round", "square", "heart", "long"]);
 const EYES = new Set<EyeShapeId>(["almond", "round", "hooded", "upturned"]);
 
@@ -143,6 +147,7 @@ export function buildHumanLook(
     garments: drawn,
     undrawn,
     shape: shapeFromCustomization(c, measurements),
+    surface: surfaceFor(c),
     roleColors: {
       skin: c.skinTone,
       hair: c.hairColor,
@@ -168,13 +173,16 @@ function safeColor(hex: string, fallback: string): THREE.Color {
  * Apply a look to a rig. Returns anything the asset did not have. A garment
  * whose photo is in `photos` wears it, or at least its true colour.
  */
-export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentPhotos): { missing: string[]; unknownTargets: string[] } {
+export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentPhotos, textures?: HumanTextures): { missing: string[]; unknownTargets: string[] } {
   rig.openParts = new Set(look.garments.filter((g) => g.open).map((g) => g.part));
   const { missing } = rig.setWorn(look.worn);
   const { unknown } = rig.setShape(resolveShapeWeights(look.shape, rig.manifest));
+  const colors: Record<string, THREE.Color> = {};
   for (const [role, hex] of Object.entries(look.roleColors)) {
-    for (const material of rig.materialsByRole(role)) material.color.copy(safeColor(hex, "#888888"));
+    colors[role] = safeColor(hex, "#888888");
+    for (const material of rig.materialsByRole(role)) material.color.copy(colors[role]);
   }
+  applyHumanSurface(rig, look.surface, colors, textures);
   for (const g of look.garments) {
     const mesh = rig.parts.get(g.part);
     if (!mesh) continue;

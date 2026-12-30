@@ -17,6 +17,8 @@ import { colors } from "../../../lib/theme";
 import { Canvas, useFrame, useThree } from "../r3f";
 import { HumanAvatar } from "./HumanAvatar";
 import type { BodyMeasurements, HumanEquipped } from "./humanLook";
+import { prepareStudioRenderer } from "./studio";
+import { StudioLights } from "./StudioLights";
 
 export type StageFraming = "full" | "bust" | "face";
 
@@ -107,11 +109,7 @@ export function HumanStage({
     [onReady]
   );
 
-  const handleCreated = useCallback((state: { gl: THREE.WebGLRenderer }) => {
-    state.gl.outputColorSpace = THREE.SRGBColorSpace;
-    state.gl.toneMapping = THREE.ACESFilmicToneMapping;
-    state.gl.toneMappingExposure = 1.08;
-  }, []);
+  const handleCreated = useCallback((state: { gl: THREE.WebGLRenderer }) => prepareStudioRenderer(state.gl), []);
 
   return (
     <View style={[styles.root, { backgroundColor: background }, style]} {...responder.panHandlers}>
@@ -122,10 +120,7 @@ export function HumanStage({
         onCreated={handleCreated}
       >
         <color attach="background" args={[background]} />
-        <hemisphereLight color="#FFFFFF" groundColor="#C9BFAE" intensity={1.0} />
-        <directionalLight position={[1.6, 2.6, 3.2]} intensity={2.0} color="#FFF1DF" />
-        <directionalLight position={[-2.4, 1.2, 1.6]} intensity={0.65} color="#DCE5FF" />
-        <directionalLight position={[0.4, 2.2, -3.0]} intensity={0.8} color="#FFFFFF" />
+        <StudioLights />
         <ContactShadows position={[0, 0.004, 0]} opacity={0.42} scale={2.4} blur={2.6} far={1.5} resolution={256} color={colors.ink} />
         <Turntable rotation={rotation}>
           <HumanAvatar customization={customization} equipped={equipped} measurements={measurements} onReady={handleReady} />

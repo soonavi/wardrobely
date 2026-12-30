@@ -2,9 +2,9 @@
  * accessoryFit — makes an accessory sit on *this* outfit.
  *
  * The asset's hats are cut to a bare scalp and its straps to bare skin, because
- * the build cannot know what else is worn. Two adjustments finish the job:
- * hair is pressed down under a hat's crown, and belts, straps and scarves are
- * lifted over the cloth beneath them. Plain arrays in, plain arrays changed, so
+ * the build cannot know what else is worn. Three adjustments finish the job:
+ * hair is pressed down under a hat's crown, belts, straps and scarves are lifted
+ * over the cloth beneath them, and long hair is laid over the clothes. Plain arrays in, plain arrays changed, so
  * both can be tested without a renderer.
  */
 
@@ -223,4 +223,83 @@ export function liftOverCloth(p: Float32Array, groups: readonly FitGroup[], clot
     }
   });
   return true;
+}
+
+/** A layer hair lies on: points and their outward normals. */
+export type Layer = { at: Float32Array; normal: Float32Array };
+
+/** Hair rests this far outside what it falls over. */
+const HAIR_LIE = 0.006;
+const HAIR_CELL = 0.05;
+/** Above the edge of a collar the push fades out over this height. */
+const COLLAR = 0.03;
+
+/**
+ * Lay long hair over the shoulders and clothes instead of through them.
+ * `layers` go innermost first. `index` is the hair's triangles: a push is shared
+ * with the vertices around it so locks bend rather than tear. Returns whether
+ * anything moved.
+ */
+export function layHairOver(hair: Float32Array, index: ArrayLike<number>, layers: readonly Layer[]): boolean {
+  let moved = false;
+  for (const { at, normal } of layers) {
+    let lowest = Infinity, highest = -Infinity;
+    for (let i = 1; i < hair.length; i += 3) lowest = Math.min(lowest, hair[i]);
+    const cells = new Map<number, number[]>();
+    for (let i = 0; i < at.length; i += 3) {
+      if (at[i + 1] < lowest - HAIR_CELL || (normal[i] === 0 && normal[i + 1] === 0 && normal[i + 2] === 0)) continue;
+      highest = Math.max(highest, at[i + 1]);
+      const key = cellKey(Math.floor(at[i] / HAIR_CELL), Math.floor(at[i + 1] / HAIR_CELL), Math.floor(at[i + 2] / HAIR_CELL));
+      const bucket = cells.get(key);
+      if (bucket) bucket.push(i);
+      else cells.set(key, [i]);
+    }
+    const n = hair.length / 3;
+    let push = new Float32Array(hair.length);
+    let any = false;
+    for (let v = 0; v < n; v++) {
+      const x = hair[v * 3], y = hair[v * 3 + 1], z = hair[v * 3 + 2];
+      if (y > highest + COLLAR) continue;
+      const cx = Math.floor(x / HAIR_CELL), cy = Math.floor(y / HAIR_CELL), cz = Math.floor(z / HAIR_CELL);
+      let best = HAIR_CELL * HAIR_CELL, hit = -1;
+      for (let i = cx - 1; i <= cx + 1; i++) for (let j = cy - 1; j <= cy + 1; j++) for (let k = cz - 1; k <= cz + 1; k++) {
+        const bucket = cells.get(cellKey(i, j, k));
+        if (!bucket) continue;
+        for (const c of bucket) {
+          const d = (x - at[c]) ** 2 + (y - at[c + 1]) ** 2 + (z - at[c + 2]) ** 2;
+          if (d < best) { best = d; hit = c; }
+        }
+      }
+      if (hit < 0) continue;
+      const nx = normal[hit], ny = normal[hit + 1], nz = normal[hit + 2];
+      const short = HAIR_LIE - ((x - at[hit]) * nx + (y - at[hit + 1]) * ny + (z - at[hit + 2]) * nz);
+      if (short <= 0) continue;
+      const s = short * Math.min(1, Math.max(0, 1 - (y - at[hit + 1]) / COLLAR));
+      push[v * 3] = nx * s; push[v * 3 + 1] = ny * s; push[v * 3 + 2] = nz * s;
+      any = true;
+    }
+    if (!any) continue;
+    moved = true;
+    for (let pass = 0; pass < 6; pass++) {
+      const sum = new Float32Array(hair.length), count = new Uint16Array(n);
+      for (let t = 0; t < index.length; t += 3) {
+        for (let e = 0; e < 3; e++) {
+          const a = index[t + e], b = index[t + ((e + 1) % 3)];
+          for (let k = 0; k < 3; k++) { sum[a * 3 + k] += push[b * 3 + k]; sum[b * 3 + k] += push[a * 3 + k]; }
+          count[a]++; count[b]++;
+        }
+      }
+      const next = Float32Array.from(push);
+      for (let v = 0; v < n; v++) {
+        if (!count[v]) continue;
+        const x = sum[v * 3] / count[v], y = sum[v * 3 + 1] / count[v], z = sum[v * 3 + 2] / count[v];
+        // Never less than it needs itself.
+        if (Math.hypot(x, y, z) <= Math.hypot(push[v * 3], push[v * 3 + 1], push[v * 3 + 2])) continue;
+        next[v * 3] = x; next[v * 3 + 1] = y; next[v * 3 + 2] = z;
+      }
+      push = next;
+    }
+    for (let i = 0; i < hair.length; i++) hair[i] += push[i];
+  }
+  return moved;
 }

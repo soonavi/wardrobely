@@ -38,13 +38,14 @@ optionally, two numbers. That is a product decision as much as a privacy one
 | First screen for a new user | 2D SVG bust | Live 3D character in the creator |
 | Body | 5 fixed presets | Presets + 8 sliders; profile height/weight solved onto the mesh |
 | Garments on the avatar | Tinted primitives | 22 fitted templates chosen from category + name, over a base layer |
-| Hair / brows / beard / glasses | Sphere caps and boxes | 11 hairstyles, 4 brows, 4 beards, glasses, earrings |
+| Hair / brows / beard / glasses | Sphere caps and boxes | 12 hairstyles (strand images), 4 brows, lashes, painted beards, glasses, earrings |
+| Skin and eyes | Flat colour | Photographed skin tinted to the chosen tone, photographed iris |
 | Web | Could not build | Builds and runs (`react-native-web` added) |
 | Proof it renders | None (159 tests, no model ever loaded) | Tests load the real `.glb`; `tools/webcheck` screenshots the real screens |
 
 Where things live:
 
-- `tools/avatar-build/` — builds `app/assets/avatar/selv-human.glb` from
+- `tools/avatar-build/` — builds `app/assets/avatar/` (`selv-human.glb` and the JPGs) from
   MakeHuman's CC0 data. **Read its README**: it covers the licence position
   and answers the "non-commercial assets" question the last handoff left open.
 - `app/src/features/avatar3d/human/` — the runtime: `HumanRig` (shape, binding,

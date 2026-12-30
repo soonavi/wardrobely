@@ -15,11 +15,11 @@ import numpy as np
 from PIL import Image
 
 from . import geom
-from .face import brow_parts, lash_parts
 from .glb import GLB, USHORT
 from .mhdata import MHData, find_data_root
 from .parts import Material, Part
-from .rig import Rig, blend_weights, build_rig
+from .proxies import brow_parts, lash_parts, to_tile
+from .rig import Rig, blend_weights, build_rig, share_legs
 from .shapes import Measurer, ShapeBasis, build_shape_basis
 
 FORMAT_VERSION = 1
@@ -29,7 +29,8 @@ GUIDE_GROUPS = ("helper-tights", "helper-skirt", "helper-hair", "helper-l-eye", 
 class Context:
     """Everything a part generator needs: the neutral body and its surfaces."""
 
-    def __init__(self, mh: MHData, rig: Rig, basis: ShapeBasis):
+    def __init__(self, mh: MHData, rig: Rig, basis: ShapeBasis, system: str):
+        self.system = system  # MakeHuman system assets: skins, hair, brows, lashes, eyes
         self.mh, self.rig, self.basis = mh, rig, basis
         self.P0 = basis.base
         self._surfaces: dict[str, geom.TriMesh] = {}
@@ -48,6 +49,16 @@ class Context:
         head_bones = [self.rig.names.index(n) for n in ("head", "neck_01")]
         return tris[np.isin(self.rig.dominant[tris], head_bones).all(axis=1)]
 
+    def drape_tris(self) -> np.ndarray:
+        """The tights without the inner thighs and crotch: what a skirt hangs
+        from. A skirt bound to those folds up between the legs."""
+        tris = self.group_tris("helper-tights")
+        c = self.P0[tris].mean(axis=1)
+        n = geom.unit(geom.face_normals(self.P0, tris))
+        below = c[:, 1] < self.joint("thigh_l")[1]
+        inner = below & (np.abs(c[:, 0]) < 0.25) & ((n[:, 0] * np.sign(c[:, 0]) < -0.35) | (n[:, 1] < -0.3))
+        return tris[~inner]
+
     def surface(self, name: str) -> geom.TriMesh:
         if name not in self._surfaces:
             tris = {
@@ -57,7 +68,7 @@ class Context:
                 "skirt": lambda: self.group_tris("helper-skirt"),
                 "hairguide": lambda: self.group_tris("helper-hair"),
                 "hair": lambda: np.concatenate([self.head_tris(), self.group_tris("helper-hair")]),
-                "cloth": lambda: self.group_tris("helper-tights", "helper-skirt"),
+                "drape": self.drape_tris,
                 "eye_l": lambda: self.group_tris("helper-l-eye"),
                 "eye_r": lambda: self.group_tris("helper-r-eye"),
             }[name]()
@@ -113,6 +124,11 @@ def direct_part(ctx: Context, name: str, groups: tuple[str, ...], material: Mate
 # eyes: generated, not sampled - a crisp iris needs more geometry than
 # MakeHuman's 70-face helper sphere, and vertex colour avoids any texture.
 # --------------------------------------------------------------------------
+def _smooth(x):
+    x = np.clip(x, 0.0, 1.0)
+    return x * x * (3 - 2 * x)
+
+
 def _sphere_cap(center, radius_fn, theta_max, rings, segs):
     """Rings of a sphere whose pole points along +Z, from the pole to theta_max."""
     verts = [center + np.array([0.0, 0.0, radius_fn(0.0)])]
@@ -145,12 +161,17 @@ def eye_parts(ctx: Context) -> list[Part]:
         r = float(np.linalg.norm(ev - c, axis=1).mean())
         theta_iris = 0.52
 
+        def lid_shade(v):
+            """The upper lid and lashes keep the top of the eye in shadow."""
+            h = (v[:, 1] - c[1]) / r
+            return (1.0 - 0.62 * _smooth((h - 0.02) / 0.42))[:, None]
+
         v, t, th = _sphere_cap(c, lambda _th: r, np.pi * 0.72, 22, 32)
-        front = np.clip(1.0 - th / (np.pi * 0.72), 0.0, 1.0)[:, None]
-        white = np.array([0.96, 0.95, 0.93])
-        socket = np.array([0.78, 0.66, 0.64])
+        front = np.clip(1.0 - (th - 0.5) / 1.0, 0.0, 1.0)[:, None]
+        white = np.array([0.74, 0.71, 0.69])
+        socket = np.array([0.42, 0.27, 0.25])
         out.append(Part(
-            name=f"Sclera_{side.upper()}", positions=v, tris=t, colors=socket + (white - socket) * front ** 0.6,
+            name=f"Sclera_{side.upper()}", positions=v, tris=t, colors=(socket + (white - socket) * front ** 0.7) * lid_shade(v),
             material=Material("Sclera", color=(1, 1, 1, 1), roughness=0.22, role="sclera"),
             kind="eyes", bind_surface=f"eye_{side}", meta={"side": side},
         ))
@@ -159,14 +180,10 @@ def eye_parts(ctx: Context) -> list[Part]:
             return r * (1.012 + 0.04 * np.cos(0.5 * np.pi * min(theta / theta_iris, 1.0)))
 
         v, t, th = _sphere_cap(c, cornea, theta_iris, 12, 40)
-        u = th / theta_iris
-        lum = np.where(u < 0.36, 0.015, 0.0)
-        ring = (u >= 0.36)
-        # bright mid-iris, darker collarette next to the pupil, dark limbal ring
-        lum = np.where(ring, 0.55 + 0.45 * np.sin(np.pi * np.clip((u - 0.36) / 0.56, 0, 1)) ** 0.8, lum)
-        lum = np.where(u > 0.86, 0.5 - 0.3 * (u - 0.86) / 0.14, lum)
+        flat = (v[:, :2] - c[:2]) / (r * 1.012 * np.sin(theta_iris))
         out.append(Part(
-            name=f"Iris_{side.upper()}", positions=v, tris=t, colors=np.repeat(lum[:, None], 3, axis=1),
+            name=f"Iris_{side.upper()}", positions=v, tris=t, colors=np.repeat(lid_shade(v), 3, axis=1),
+            uvs=to_tile(np.stack([0.5 + 0.5 * flat[:, 0], 0.5 - 0.5 * flat[:, 1]], axis=1), "iris"),
             material=Material("Iris", color=(0.36, 0.23, 0.13, 1), roughness=0.12, role="iris"),
             kind="eyes", bind_surface=f"eye_{side}", meta={"side": side},
         ))
@@ -221,6 +238,8 @@ def emit_part(glb: GLB, ctx: Context, part: Part, materials: dict, skin: int | N
         custom["_BINDW"] = (np.concatenate([w16, pad], axis=1), USHORT, True)
         if part.skinned:
             joints, weights = blend_weights(rig, ids, bary)
+            if part.meta.get("skirt"):
+                joints, weights = share_legs(rig, joints, weights, part.positions[:, 0])
     if weld is not None and part.mhid is None:
         custom["_WELD"] = weld.astype(np.float32)
 
@@ -245,11 +264,11 @@ def emit_part(glb: GLB, ctx: Context, part: Part, materials: dict, skin: int | N
     return {"node": node, "name": part.name, "verts": int(len(part.positions)), "tris": int(len(part.tris)), **extras}
 
 
-def assemble(data_root: str, out_path: str, extra_parts=None) -> dict:
+def assemble(data_root: str, system: str, out_path: str, textures: str | None = None, extra_parts=None) -> dict:
     mh = MHData(data_root)
     rig = build_rig(mh)
     basis = build_shape_basis(mh, lambda: Measurer(mh, rig.dominant, rig.names))
-    ctx = Context(mh, rig, basis)
+    ctx = Context(mh, rig, basis, system)
 
     glb = GLB()
     # skeleton
@@ -268,6 +287,11 @@ def assemble(data_root: str, out_path: str, extra_parts=None) -> dict:
     parts = core_parts(ctx)
     for gen in extra_parts or []:
         parts.extend(gen(ctx))
+    if textures:
+        from .textures import build as build_textures
+
+        for name, size in build_textures(ctx, parts[0], textures).items():
+            print(f"  {name:<24} {size / 1e3:>7.0f} kB")
     materials: dict[str, int] = {}
     summary = [emit_part(glb, ctx, p, materials, skin) for p in parts]
 
@@ -304,7 +328,9 @@ def assemble(data_root: str, out_path: str, extra_parts=None) -> dict:
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--data", help="path to anny/data/mpfb2 (or set SELV_MH_DATA)")
+    ap.add_argument("--system", required=True, help="unpacked makehuman_system_assets (CC0)")
     ap.add_argument("--out", required=True)
+    ap.add_argument("--textures", help="also write the skin, hair and face images to this folder")
     ap.add_argument("--manifest", help="also write the manifest JSON here")
     ap.add_argument("--core-only", action="store_true", help="body, eyes and lashes only")
     args = ap.parse_args()
@@ -314,7 +340,7 @@ def main() -> None:
         from .catalog import PART_GENERATORS
 
         extra = PART_GENERATORS
-    result = assemble(find_data_root(args.data), args.out, extra)
+    result = assemble(find_data_root(args.data), args.system, args.out, args.textures, extra)
     m = result["manifest"]
     if args.manifest:
         with open(args.manifest, "w") as fh:

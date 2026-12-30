@@ -7,28 +7,71 @@
  * bone about that world axis": +Z swings in the frontal plane, +X pitches
  * forward/back, +Y twists.
  */
+import * as THREE from "three";
+
 import type { HumanRig, Pose } from "./humanRig";
 
-/** A relaxed fashion-figure stance: arms lowered clear of the body, slight ease. */
+type V3 = [number, number, number];
+
+/** Turn by Euler `base`, after first rolling the bone `angle` about its own length. */
+function rolled(base: V3, length: V3, angle: number): V3 {
+  const q = new THREE.Quaternion().setFromEuler(new THREE.Euler(...base));
+  q.multiply(new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(...length).normalize(), angle));
+  const e = new THREE.Euler().setFromQuaternion(q);
+  return [e.x, e.y, e.z];
+}
+
+/** Which way the forearm and hand point in the rest pose, left side. */
+const FOREARM: V3 = [0.122, -0.124, 0.163];
+const HAND: V3 = [0.044, -0.051, 0.077];
+/** Straight out of the back of the left hand. */
+const BACK_OF_HAND: V3 = [0.0017, 0.002, 0.0004];
+/** The asset's fingers are spread; these close them. */
+const FINGERS: [string, number][] = [["index_01", 0.14], ["ring_01", -0.1], ["pinky_01", -0.24], ["thumb_01", 0.2]];
+
+const ROLL = 0.3;
+
+/** Arms hanging: elbows eased, thumbs forward and palms toward the thighs. */
+function arms(shoulder: number, elbow: number): Pose {
+  const mirror = ([x, y, z]: V3): V3 => [x, -y, -z];
+  const upper: V3 = [0.04, 0, -shoulder];
+  const lower = rolled([0.34, 0, -elbow], FOREARM, ROLL);
+  const hand = rolled([0.1, 0, 0], HAND, ROLL * 0.7);
+  return {
+    upperarm_l: upper, lowerarm_l: lower, hand_l: hand,
+    upperarm_r: mirror(upper), lowerarm_r: mirror(lower), hand_r: mirror(hand),
+    ...Object.fromEntries(FINGERS.flatMap(([bone, angle]) => {
+      const turn = rolled([0, 0, 0], BACK_OF_HAND, angle);
+      return [[`${bone}_l`, turn], [`${bone}_r`, mirror(turn)]];
+    })),
+  };
+}
+
+/** Standing at ease, arms clear of the clothes. */
 export const STANCE_POSE: Pose = {
   clavicle_l: [0, 0, -0.06],
   clavicle_r: [0, 0, 0.06],
-  upperarm_l: [0.05, 0, -0.44],
-  upperarm_r: [0.05, 0, 0.44],
-  lowerarm_l: [-0.12, 0, -0.1],
-  lowerarm_r: [-0.12, 0, 0.1],
-  hand_l: [0, 0, -0.05],
-  hand_r: [0, 0, 0.05],
+  ...arms(0.5, 0.1),
   thigh_l: [0, 0, -0.075],
   thigh_r: [0, 0, 0.075],
   foot_l: [0, 0, 0.075],
   foot_r: [0, 0, -0.075],
 };
 
-/** The stance for what is being carried: the arm makes room for a bag at the hip. */
-export function stanceFor(worn: readonly string[]): Pose {
-  if (worn.includes("G_tote") || worn.includes("G_crossbody")) return { ...STANCE_POSE, upperarm_l: [0.05, 0, -0.27], lowerarm_l: [-0.12, 0, -0.16] };
-  return STANCE_POSE;
+const BULKY = new Set(["G_jacket", "G_coat", "G_hoodie", "G_sweater"]);
+
+/**
+ * The stance for this body and outfit. Arms hang further out around a wider
+ * body (`weights` as given to HumanRig.setShape) and thicker clothes, and the
+ * left one makes room for a bag at the hip.
+ */
+export function stanceFor(worn: readonly string[], weights: Readonly<Record<string, number>> = {}): Pose {
+  const heavy = Math.max(weights.Heavy ?? 0, 0);
+  const shoulder = Math.max(0.5 - 0.13 * heavy - (worn.some((w) => BULKY.has(w)) ? 0.06 : 0), 0.08);
+  const pose: Pose = { ...STANCE_POSE, ...arms(shoulder, 0.1) };
+  if (!worn.includes("G_tote") && !worn.includes("G_crossbody")) return pose;
+  const { upperarm_l, lowerarm_l, hand_l } = arms(Math.min(shoulder, 0.27), 0.16);
+  return { ...pose, upperarm_l, lowerarm_l, hand_l };
 }
 
 /** The asset's own A-pose. */
