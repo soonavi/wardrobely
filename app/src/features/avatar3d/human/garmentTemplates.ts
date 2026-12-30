@@ -119,8 +119,8 @@ const BOTTOM_RULES: Rule[] = [
 ];
 
 const SHOE_RULES: Rule[] = [
-  [/\b(boot|boots|chelsea|combat|doc|docs|wellington)\b/, "boots"],
-  [/\b(flat|flats|loafer|loafers|sandal|sandals|slide|slides|heel|heels|pump|pumps|mule|mules|ballet|espadrille|slipper)\b/, "flats"],
+  [/\b(boot|boots|bootie|booties|chelsea|combat|doc|docs|wellington|wellingtons|wellies)\b/, "boots"],
+  [/\b(flat|flats|loafer|loafers|sandal|sandals|slide|slides|heel|heels|pump|pumps|mule|mules|ballet|espadrilles?|slippers?|oxfords?|derby|derbies|brogues?|moccasins?|monk|clogs?|slingbacks?|stilettos?|wedges?|flip[- ]?flops?|mary[- ]?janes?|(boat|deck|dress) shoes?)\b/, "flats"],
   [/\b(sneaker|sneakers|trainer|trainers|runner|running|kicks|high[- ]?top)\b/, "sneakers"],
 ];
 

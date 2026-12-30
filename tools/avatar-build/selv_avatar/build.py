@@ -261,7 +261,7 @@ def emit_part(glb: GLB, ctx: Context, part: Part, materials: dict, skin: int | N
         w16 = np.clip(np.round(np.clip(bary, 0.0, 1.0) * 65535.0), 0, 65535)
         custom["_BINDW"] = (np.concatenate([w16, pad], axis=1), USHORT, True)
         if part.skinned:
-            joints, weights = blend_weights(rig, ids, bary)
+            joints, weights = blend_weights(rig, ids, bary) if part.skin_weights is None else part.skin_weights
             if part.meta.get("skirt"):
                 joints, weights = share_legs(rig, joints, weights, part.positions[:, 0])
     if weld is not None and part.mhid is None:
@@ -314,9 +314,10 @@ def assemble(data_root: str, system: str, out_path: str, textures: str | None = 
     for gen in extra_parts or []:
         parts.extend(gen(ctx))
     if textures:
+        from .footwear import shoe_images
         from .textures import build as build_textures
 
-        for name, size in build_textures(ctx, parts[0], textures).items():
+        for name, size in {**build_textures(ctx, parts[0], textures), **shoe_images(ctx, textures)}.items():
             print(f"  {name:<24} {size / 1e3:>7.0f} kB")
     materials: dict[str, int] = {}
     summary = [emit_part(glb, ctx, p, materials, skin) for p in parts]

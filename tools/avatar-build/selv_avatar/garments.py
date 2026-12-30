@@ -142,13 +142,6 @@ def cut_skirt(suit: Suit, waist_y: float, hem_y: float) -> Cloth:
     return c
 
 
-def cut_shoe(suit: Suit, top: float) -> Cloth:
-    c = suit.tights.copy()
-    c = clip(c, c.attrs["leg"] - 0.5)
-    c = clip(c, suit.t_leg(c.V) - top)
-    return c
-
-
 # --------------------------------------------------------------------------
 # shaping
 # --------------------------------------------------------------------------
@@ -208,32 +201,10 @@ def drape_legs(suit: Suit, c: Cloth, looseness: float, start_t: float, taper: fl
         hang(c, origin, b - origin, 0.0, looseness, taper=taper, n_ang=32, weight=side)
 
 
-def shoe_sole(c: Cloth, thickness: float, rim: float = 0.004) -> np.ndarray:
-    """Turn the bottom of a sock into a flat sole of the given thickness.
-    Returns a per-vertex tint: 1 on the upper, darker on the sole."""
-    floor = float(c.V[:, 1].min())
-    # a rounder, longer toe box than a bare foot has
-    z0, z1 = float(c.V[:, 2].min()), float(c.V[:, 2].max())
-    toe = _smoothstep((c.V[:, 2] - (z0 + 0.55 * (z1 - z0))) / (0.45 * (z1 - z0)))
-    low_foot = _smoothstep((floor + 0.07 - c.V[:, 1]) / 0.05)
-    c.V[:, 2] += 0.012 * toe * low_foot
-    c.V[:, 1] += 0.006 * toe * low_foot * _smoothstep((c.V[:, 1] - floor - 0.02) / 0.03)
-    low = _smoothstep((floor + 0.03 - c.V[:, 1]) / 0.03)
-    centre = c.V[:, [0, 2]].copy()
-    for sign in (1.0, -1.0):
-        m = c.V[:, 0] * sign > 0
-        centre[m] = c.V[m][:, [0, 2]].mean(axis=0)
-    out = geom.unit(np.concatenate([c.V[:, [0]] - centre[:, [0]], np.zeros((len(c.V), 1)), c.V[:, [2]] - centre[:, [1]]], axis=1))
-    c.V = c.V + out * (rim * low)[:, None]
-    sole = c.V[:, 1] < floor + 0.012
-    c.V[:, 1] = np.where(sole, floor - thickness, c.V[:, 1] - thickness * low * 0.35)
-    band = c.V[:, 1] < floor - thickness + max(thickness, 0.008) + 0.004
-    return np.where(band, 0.32, 1.0)
-
-
 # --------------------------------------------------------------------------
 # templates
 # --------------------------------------------------------------------------
+
 def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     """The always-on base layer. The body underneath is anatomically shaped;
     this is what makes the avatar presentable with nothing else equipped."""
@@ -412,7 +383,7 @@ def _true(suit: Suit, c: Cloth, cut: dict) -> None:
 def garment_parts(ctx) -> list[Part]:
     suit = Suit(ctx)
     table: dict[str, tuple[Cloth, dict]] = {}
-    for group in (_base, tops.build, tailored, _shoes):
+    for group in (_base, tops.build, tailored):
         table.update(group(suit))
     _layer(suit, table)
     parts = []
