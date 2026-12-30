@@ -140,13 +140,6 @@ def cut_skirt(suit: Suit, waist_y: float, hem_y: float) -> Cloth:
     return c
 
 
-def cut_shoe(suit: Suit, top: float) -> Cloth:
-    c = suit.tights.copy()
-    c = clip(c, c.attrs["leg"] - 0.5)
-    c = clip(c, suit.t_leg(c.V) - top)
-    return c
-
-
 # --------------------------------------------------------------------------
 # shaping
 # --------------------------------------------------------------------------
@@ -204,29 +197,6 @@ def drape_legs(suit: Suit, c: Cloth, looseness: float, start_t: float, taper: fl
         origin = a + (k - a) * min(start_t, 1.0) + (b - k) * max(start_t - 1.0, 0.0)
         side = (c.V[:, 0] * sign > 0).astype(np.float64) * _smoothstep((c.attrs["leg"] - 0.35) / 0.3)
         hang(c, origin, b - origin, 0.0, looseness, taper=taper, n_ang=32, weight=side)
-
-
-def shoe_sole(c: Cloth, thickness: float, rim: float = 0.004) -> np.ndarray:
-    """Turn the bottom of a sock into a flat sole of the given thickness.
-    Returns a per-vertex tint: 1 on the upper, darker on the sole."""
-    floor = float(c.V[:, 1].min())
-    # a rounder, longer toe box than a bare foot has
-    z0, z1 = float(c.V[:, 2].min()), float(c.V[:, 2].max())
-    toe = _smoothstep((c.V[:, 2] - (z0 + 0.55 * (z1 - z0))) / (0.45 * (z1 - z0)))
-    low_foot = _smoothstep((floor + 0.07 - c.V[:, 1]) / 0.05)
-    c.V[:, 2] += 0.012 * toe * low_foot
-    c.V[:, 1] += 0.006 * toe * low_foot * _smoothstep((c.V[:, 1] - floor - 0.02) / 0.03)
-    low = _smoothstep((floor + 0.03 - c.V[:, 1]) / 0.03)
-    centre = c.V[:, [0, 2]].copy()
-    for sign in (1.0, -1.0):
-        m = c.V[:, 0] * sign > 0
-        centre[m] = c.V[m][:, [0, 2]].mean(axis=0)
-    out = geom.unit(np.concatenate([c.V[:, [0]] - centre[:, [0]], np.zeros((len(c.V), 1)), c.V[:, [2]] - centre[:, [1]]], axis=1))
-    c.V = c.V + out * (rim * low)[:, None]
-    sole = c.V[:, 1] < floor + 0.012
-    c.V[:, 1] = np.where(sole, floor - thickness, c.V[:, 1] - thickness * low * 0.35)
-    band = c.V[:, 1] < floor - thickness + max(thickness, 0.008) + 0.004
-    return np.where(band, 0.32, 1.0)
 
 
 # --------------------------------------------------------------------------
@@ -312,18 +282,6 @@ def _dresses_and_coats(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     skirted("dress_midi", suit.y_knee - 0.10, 0.5, "scoop", 0.010, 0.35, "Midi dress", "dress", 2)
     skirted("dress_maxi", suit.y_ankle + 0.06, None, "scoop", 0.010, 0.35, "Maxi dress", "dress", 2)
     skirted("coat", suit.y_knee + 0.05, 1.97, "wide", 0.032, 1.0, "Coat", "outer", 4, relax=16)
-    return out
-
-
-def _shoes(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
-    out = {}
-    for name, top, ease, sole, label in (("sneakers", 1.86, 0.007, 0.016, "Sneakers"),
-                                         ("boots", 1.42, 0.009, 0.02, "Boots"),
-                                         ("flats", 1.99, 0.004, 0.006, "Flats")):
-        # heavy relaxation melts the sock's toes into a shoe's rounded last
-        c = finish(suit, cut_shoe(suit, top), ease, relax=18)
-        c.attrs["tint"] = shoe_sole(c, sole)
-        out[name] = (c, {"slot": "shoes", "label": label, "layer": 2, "sole": sole})
     return out
 
 
@@ -488,7 +446,7 @@ def _true(suit: Suit, c: Cloth, cut: dict) -> None:
 def garment_parts(ctx) -> list[Part]:
     suit = Suit(ctx)
     table: dict[str, tuple[Cloth, dict]] = {}
-    for group in (_base, _tops, _bottoms, _dresses_and_coats, _shoes):
+    for group in (_base, _tops, _bottoms, _dresses_and_coats):
         table.update(group(suit))
     _layer(suit, table)
     parts = []

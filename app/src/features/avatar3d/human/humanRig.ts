@@ -34,6 +34,7 @@
  */
 import * as THREE from "three";
 
+import { drapeOverShoes, stiffen } from "./shoeFit";
 import { BAG_SIZE, layHairOver, liftOverCloth, pressUnderCrown, type Crown, type FitGroup, type Layer } from "./accessoryFit";
 
 import type { GarmentRest } from "./garmentPhoto";
@@ -567,6 +568,8 @@ export class HumanRig {
       arr[k + 1] = wa * p[a + 1] + wb * p[b + 1] + wc * p[c + 1] + lx * f[1] + ly * f[4] + lz * f[7];
       arr[k + 2] = wa * p[a + 2] + wb * p[b + 2] + wc * p[c + 2] + lx * f[2] + ly * f[5] + lz * f[8];
     }
+    const stiff = this.partInfo.get(mesh.name)?.stiff as [number, number] | undefined;
+    if (stiff) stiffen(arr, part.rest.array as Float32Array, local, stiff[0], stiff[1]);
     pos.needsUpdate = true;
     recomputeNormals(mesh.geometry, part.weld);
     part.stale = false;
@@ -584,6 +587,7 @@ export class HumanRig {
       part.fitted = false;
       shown.push([name, part]);
     }
+    this.layHems(shown);
     this.layHair(shown);
     const at = (part: SurfacePart) => part.mesh.geometry.getAttribute("position").array as Float32Array;
     const info = (name: string) => this.partInfo.get(name);
@@ -627,6 +631,19 @@ export class HumanRig {
         recomputeNormals(item.mesh.geometry, item.weld);
       }
       lying.push({ rank: rank(name), at: at(item).subarray(loose * 3) });
+    }
+  }
+
+  /** Trousers fall over whatever shoes are worn. */
+  private layHems(shown: readonly [string, SurfacePart][]): void {
+    const at = (part: SurfacePart) => part.mesh.geometry.getAttribute("position").array as Float32Array;
+    const shoes = shown.find(([name]) => this.partInfo.get(name)?.slot === "shoes")?.[1];
+    if (!shoes) return;
+    for (const [name, part] of shown) {
+      if (name !== "G_jeans" && name !== "G_trousers") continue;
+      if (!drapeOverShoes(at(part), at(shoes))) continue;
+      part.fitted = true;
+      recomputeNormals(part.mesh.geometry, part.weld);
     }
   }
 
@@ -779,14 +796,40 @@ export class HumanRig {
       if (arr[i] < minY) minY = arr[i];
       if (arr[i] > maxY) maxY = arr[i];
     }
-    let sole = 0;
+    let lowest = minY;
     for (const [name, mesh] of this.parts) {
-      const s = this.partInfo.get(name)?.sole;
-      if (mesh.visible && typeof s === "number" && s > sole) sole = s;
+      const info = this.partInfo.get(name);
+      if (!mesh.visible || typeof info?.sole !== "number") continue;
+      const shoe = mesh.geometry.getAttribute("position").array as Float32Array;
+      for (let i = 1; i < shoe.length; i += 3) if (shoe[i] < lowest) lowest = shoe[i];
     }
-    this.root.position.y = -minY + sole;
+    this.floor = -lowest;
+    this.root.position.y = this.floor + this.poseDrop();
     this.statureMetres = maxY - minY;
     this.root.updateMatrixWorld(true);
+  }
+
+  /** Where the root stands so that unposed soles are on y = 0. */
+  private floor = 0;
+
+  /** How far the current pose lifts or lowers the feet, so they can be put back. */
+  private poseDrop(): number {
+    let lowest = Infinity;
+    for (const name of ["foot_l", "foot_r"]) {
+      const chain: THREE.Bone[] = [];
+      let i = this.manifest.joints.indexOf(name);
+      if (i < 0) return 0;
+      for (; i >= 0; i = this.boneParent[i]) chain.unshift(this.bones[i]);
+      const m = new THREE.Matrix4();
+      let rest = 0;
+      for (const bone of chain) {
+        bone.updateMatrix();
+        m.multiply(bone.matrix);
+        rest += bone.position.y;
+      }
+      lowest = Math.min(lowest, m.elements[13] - rest);
+    }
+    return Number.isFinite(lowest) ? -lowest : 0;
   }
 
   /** Crown-to-sole height of the current shape, in metres. */
@@ -865,12 +908,15 @@ export class HumanRig {
    * underwear beneath it however the body is shaped.
    */
   private dropCovered(): void {
-    const worn = this.wornCloth().filter((name) => this.partInfo.get(name)?.slot !== "shoes");
+    const all = this.wornCloth();
+    const isShoe = (name: string) => this.partInfo.get(name)?.slot === "shoes";
+    const worn = all.filter((name) => !isShoe(name));
     const layer = (name: string) => Number(this.partInfo.get(name)?.layer ?? 0);
     for (const name of worn) {
       const part = this.surface.get(name);
       if (!part) continue;
-      const over = worn.filter((other) => layer(other) > layer(name));
+      // Leggings go inside a boot; every other hem falls over it.
+      const over = all.filter((other) => (isShoe(other) ? name === "G_leggings" : layer(other) > layer(name)));
       const key = over.map((other) => other + (this.openParts.has(other) ? "+" : "")).join("|");
       if (key === (part.coveredKey ?? "")) continue;
       part.coveredKey = key;
@@ -904,6 +950,7 @@ export class HumanRig {
       if (r) bone.rotation.set(r[0], r[1], r[2]);
       else bone.rotation.set(0, 0, 0);
     }
+    this.root.position.y = this.floor + this.poseDrop();
   }
 
   bone(name: string): THREE.Bone | undefined {

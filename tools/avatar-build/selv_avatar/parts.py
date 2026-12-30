@@ -42,5 +42,6 @@ class Part:
     anchors: np.ndarray | None = None      # surface parts: bind each vertex where this point is, so a bag moves as one
     weld: np.ndarray | None = None        # vertices sharing an id share a normal
     skinned: bool = True
+    skin_weights: tuple | None = None      # (joints, weights) (n, 4) each, where the surface's own will not do
     visible: bool = True
     meta: dict = field(default_factory=dict)   # id, slot, label ... -> node extras
