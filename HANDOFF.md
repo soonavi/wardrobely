@@ -83,7 +83,10 @@ expo-gl:
 
 - loading a 13 MB `.glb` through expo-asset on a mid-range phone (time, memory);
 - skinned meshes with alpha-blended parts (brows, lashes, beards);
-- frame rate with a full outfit.
+- frame rate with a full outfit;
+- the studio's half-float environment and its shadow filter (36 map reads per
+  lamp, two lamps). `studioQuality.ts` steps down by itself when frames are
+  slow, but its thresholds have only been tested with made-up frame times.
 
 The asset was built to minimise that risk — no textures, no compressed
 geometry, no GPU morph targets — and `HumanAvatar` falls back to the old

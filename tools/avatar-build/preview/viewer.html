@@ -62,7 +62,16 @@ window.__shoot = (shot) => {
   const cam = typeof shot.cam === 'string' || !shot.cam ? CAMS[shot.cam || shot.name] || CAMS.front : shot.cam;
   camera.fov = cam.fov || 30;
   camera.position.fromArray(cam.pos);
-  camera.lookAt(new THREE.Vector3().fromArray(cam.target));
+  const target = new THREE.Vector3().fromArray(cam.target);
+  if (runtime) {
+    // In the app the lights stay with the camera and the figure turns. Do the same.
+    const up = new THREE.Vector3(0, 1, 0);
+    const yaw = Math.atan2(camera.position.x - target.x, camera.position.z - target.z);
+    root.rotation.y = -yaw;
+    camera.position.applyAxisAngle(up, -yaw);
+    target.applyAxisAngle(up, -yaw);
+  }
+  camera.lookAt(target);
   camera.updateProjectionMatrix();
   scene.updateMatrixWorld(true);
   renderer.render(scene, camera);

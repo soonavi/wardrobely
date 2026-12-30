@@ -195,8 +195,10 @@ export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentP
     setGarmentOpen(rig, g.part, g.open ?? false);
   }
   for (const mesh of rig.parts.values()) {
-    mesh.castShadow = mesh.visible;
-    mesh.receiveShadow = false;
+    const { transparent, alphaTest } = mesh.material as THREE.Material;
+    // Soft-edged cards (brows, lashes) would cast their whole rectangle.
+    mesh.castShadow = mesh.visible && !(transparent && !alphaTest);
+    mesh.receiveShadow = true;
   }
   return { missing, unknownTargets: unknown };
 }

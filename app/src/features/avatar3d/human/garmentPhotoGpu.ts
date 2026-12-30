@@ -141,6 +141,23 @@ export function clearGarmentPhoto(mesh: THREE.Mesh): void {
   uniforms.uOn.value = 0;
 }
 
+/** An open coat's shadow has the gap in it too. */
+function openShadow(rig: HumanRig, mesh: THREE.Mesh, uOpen: PhotoUniforms["uOpen"]): void {
+  if (mesh.customDepthMaterial) return;
+  const depth = rig.own(new THREE.MeshDepthMaterial({ depthPacking: THREE.RGBADepthPacking }));
+  depth.onBeforeCompile = (shader) => {
+    shader.uniforms.uOpen = uOpen;
+    shader.vertexShader = shader.vertexShader
+      .replace("#include <common>", "#include <common>\nattribute float aOpen; varying float vOpen;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvOpen = aOpen;");
+    shader.fragmentShader = shader.fragmentShader
+      .replace("#include <common>", "#include <common>\nuniform float uOpen; varying float vOpen;")
+      .replace("#include <map_fragment>", "if (uOpen > 0.5 && vOpen < 0.0) discard;\n#include <map_fragment>");
+  };
+  depth.customProgramCacheKey = () => "selv-open-shadow";
+  mesh.customDepthMaterial = depth;
+}
+
 /** Hang a garment open at the front, or close it again. */
 export function setGarmentOpen(rig: HumanRig, part: string, open: boolean): void {
   const mesh = rig.parts.get(part);
@@ -149,7 +166,9 @@ export function setGarmentOpen(rig: HumanRig, part: string, open: boolean): void
   if (!open && !material.userData.photo) return;
   const rest = open && !mesh.geometry.getAttribute("aOpen") ? rig.garmentRest(part) : null;
   if (rest) mesh.geometry.setAttribute("aOpen", new THREE.BufferAttribute(openFrontDistance(rest), 1));
-  photoUniforms(material).uOpen.value = open && mesh.geometry.getAttribute("aOpen") ? 1 : 0;
+  const { uOpen } = photoUniforms(material);
+  openShadow(rig, mesh as THREE.Mesh, uOpen);
+  uOpen.value = open && mesh.geometry.getAttribute("aOpen") ? 1 : 0;
 }
 
 /** Returns false, leaving the garment plain, if the part cannot be fitted. */

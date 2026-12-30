@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
-  PixelRatio,
-  Platform,
   Pressable,
   StyleSheet,
   Text,
@@ -11,12 +9,11 @@ import {
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Gesture, GestureDetector } from "react-native-gesture-handler";
 import { Canvas, useFrame, useThree } from "./r3f";
-import { ContactShadows } from "@react-three/drei/native";
 import * as THREE from "three";
 import { useFocusEffect, useRouter } from "expo-router";
 import { HumanAvatar } from "./human/HumanAvatar";
-import { prepareStudioRenderer } from "./human/studio";
 import { StudioLights } from "./human/StudioLights";
+import { useStudioCanvas } from "./human/useStudioQuality";
 import { useAuthStore } from "../../lib/stores/useAuthStore";
 import { getMyAvatar } from "../../lib/api/avatars";
 import { mergeCustomization, type Customization } from "../creator/customization";
@@ -30,14 +27,8 @@ import { colors, fonts, radius, spacing, type } from "../../lib/theme";
  * .ts) via getMyAvatar, then renders it with <CharacterAvatar> inside a lit,
  * drag-to-rotate / pinch-to-zoom R3F scene.
  *
- * The rendering setup here (ACES tone mapping + sRGB output color space,
- * studio 3-point + hemisphere lighting, drei's <ContactShadows>, capped
- * device pixel ratio, and the refs+useFrame gesture pattern for rotate/zoom)
- * is intentionally the SAME proven approach the original AvatarSpikeScreen
- * used. That screen has since been deleted; the rationale behind each choice
- * (OrbitControls doesn't run on native, why devicePixelRatio needs capping,
- * etc) now lives in src/features/avatar3d/gltf/, which is where the reusable
- * half of that spike was extracted to before it was removed.
+ * Light, shadows, reflections, floor and colour all come from human/studio.ts,
+ * the same as the creator and try-on.
  *
  * There's no GLB to fetch here (CharacterAvatar is pure procedural geometry,
  * built synchronously), so this screen has no loading-model/error-boundary/
@@ -61,29 +52,8 @@ const TARGET_HEIGHT_UNITS = 1.7;
 const CAMERA_BASE_DISTANCE = TARGET_HEIGHT_UNITS * 2.6;
 const CAMERA_START_Y = TARGET_HEIGHT_UNITS * 0.62;
 const CAMERA_TARGET_Y = TARGET_HEIGHT_UNITS * 0.5;
-const GROUND_RADIUS = TARGET_HEIGHT_UNITS * 0.62;
-
-// Backdrop + ground: pulled from theme.ts so this screen reads as "branded"
-// rather than a copy of the spike's own arbitrary lavender palette — cream
-// background (colors.bg) fading up to the soft lavender accent wash
-// (colors.accentSoft), with the app's dedicated "avatar silhouette" lavender
-// token for the ground disc.
-const BACKDROP_BOTTOM_COLOR = colors.bg;
-const BACKDROP_TOP_COLOR = colors.accentSoft;
-const BACKDROP_WIDTH = 5.0;
-const BACKDROP_HEIGHT = 4.4;
-const BACKDROP_CENTER_Y = TARGET_HEIGHT_UNITS * 0.6;
-const BACKDROP_Z = -(TARGET_HEIGHT_UNITS * 1.6);
-const GROUND_COLOR = colors.silhouette;
-
-const CONTACT_SHADOW_OPACITY = 0.5;
-const CONTACT_SHADOW_BLUR = 2.6;
-const CONTACT_SHADOW_RESOLUTION = 256;
-const CONTACT_SHADOW_SCALE = GROUND_RADIUS * 2.3;
-const CONTACT_SHADOW_FAR = TARGET_HEIGHT_UNITS * 0.9;
 
 const IDLE_ROTATE_SPEED = 0.15; // radians/sec, paused while dragging
-const MAX_DEVICE_PIXEL_RATIO = 2;
 
 const ROTATE_SPEED = 0.012; // radians per pixel of horizontal drag
 const MIN_ZOOM = 0.6;
@@ -93,67 +63,6 @@ function clamp(value: number, min: number, max: number): number {
   return Math.min(Math.max(value, min), max);
 }
 
-/**
- * A soft vertical gradient plane built from per-vertex colors (NOT a canvas
- * texture — there's no `document` on React Native). Same technique as
- * AvatarSpikeScreen's useVerticalGradientPlaneGeometry, replicated locally.
- */
-function useVerticalGradientPlaneGeometry(
-  width: number,
-  height: number,
-  topColor: string,
-  bottomColor: string
-): THREE.PlaneGeometry {
-  return useMemo(() => {
-    const heightSegments = 24;
-    const geometry = new THREE.PlaneGeometry(width, height, 1, heightSegments);
-    const top = new THREE.Color(topColor);
-    const bottom = new THREE.Color(bottomColor);
-    const tmp = new THREE.Color();
-    const position = geometry.attributes.position;
-    const colorArray = new Float32Array(position.count * 3);
-    for (let i = 0; i < position.count; i++) {
-      const t = (position.getY(i) + height / 2) / height;
-      tmp.copy(bottom).lerp(top, t);
-      colorArray[i * 3] = tmp.r;
-      colorArray[i * 3 + 1] = tmp.g;
-      colorArray[i * 3 + 2] = tmp.b;
-    }
-    geometry.setAttribute("color", new THREE.BufferAttribute(colorArray, 3));
-    return geometry;
-  }, [width, height, topColor, bottomColor]);
-}
-
-function StudioBackdrop() {
-  const geometry = useVerticalGradientPlaneGeometry(
-    BACKDROP_WIDTH,
-    BACKDROP_HEIGHT,
-    BACKDROP_TOP_COLOR,
-    BACKDROP_BOTTOM_COLOR
-  );
-  return (
-    <mesh position={[0, BACKDROP_CENTER_Y, BACKDROP_Z]} geometry={geometry}>
-      <meshBasicMaterial vertexColors toneMapped={false} />
-    </mesh>
-  );
-}
-
-function Ground() {
-  return (
-    <mesh position={[0, 0, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-      <circleGeometry args={[GROUND_RADIUS, 64]} />
-      <meshStandardMaterial color={GROUND_COLOR} roughness={0.92} metalness={0} />
-    </mesh>
-  );
-}
-
-/**
- * Applies drag-to-rotate (reading `rotationRef`, written by the pan gesture
- * below) plus a gentle idle auto-rotate that pauses while the user is
- * actively dragging. Mirrors AvatarSpikeScreen's BodyGroup rotation half
- * (this screen doesn't need BodyGroup's body-shape-application half, since
- * CharacterAvatar shapes itself from `customization` internally).
- */
 function RotatingGroup({
   rotationRef,
   isDraggingRef,
@@ -247,6 +156,7 @@ export function CharacterViewerScreen() {
   const router = useRouter();
   const { customization, hasCustomization, loading, error, reload } = useMyCustomization();
 
+  const studioCanvas = useStudioCanvas();
   const rotationRef = useRef(0);
   const zoomRef = useRef(1);
   const pinchStartZoomRef = useRef(1);
@@ -285,16 +195,6 @@ export function CharacterViewerScreen() {
     () => Gesture.Simultaneous(panGesture, pinchGesture),
     [panGesture, pinchGesture]
   );
-
-  const handleCanvasCreated = useCallback((state: { gl: THREE.WebGLRenderer }) => {
-    const { gl } = state;
-    prepareStudioRenderer(gl);
-    // Web only: on native react-three-fiber already matches the device's
-    // pixel ratio, and overriding it shrinks the viewport on 3x screens.
-    if (Platform.OS === "web") {
-      gl.setPixelRatio(Math.min(PixelRatio.get(), MAX_DEVICE_PIXEL_RATIO));
-    }
-  }, []);
 
   // --- Resolved-before-3D states ---------------------------------------
 
@@ -353,25 +253,9 @@ export function CharacterViewerScreen() {
               far: 50,
             }}
             gl={{ antialias: true }}
-            shadows="soft"
-            onCreated={handleCanvasCreated}
+            {...studioCanvas}
           >
-            <color attach="background" args={[BACKDROP_BOTTOM_COLOR]} />
-
-            <StudioLights shadows />
-
-            <StudioBackdrop />
-            <Ground />
-
-            <ContactShadows
-              position={[0, 0.005, 0]}
-              opacity={CONTACT_SHADOW_OPACITY}
-              scale={CONTACT_SHADOW_SCALE}
-              blur={CONTACT_SHADOW_BLUR}
-              far={CONTACT_SHADOW_FAR}
-              resolution={CONTACT_SHADOW_RESOLUTION}
-              color={colors.ink}
-            />
+            <StudioLights background={colors.bg} paper />
 
             <RotatingGroup rotationRef={rotationRef} isDraggingRef={isDraggingRef}>
               <HumanAvatar customization={customization} measurements={measurements} />
