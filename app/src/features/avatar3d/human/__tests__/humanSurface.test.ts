@@ -38,7 +38,7 @@ describe("surfaceFor", () => {
 
 describe("the bundled images", () => {
   it("covers every image any look can ask for", () => {
-    const wanted = new Set(["skin_light_f", "skin_light_m", "skin_dark_f", "skin_dark_m", "skin_masks", "face_details"]);
+    const wanted = new Set(["skin_light_f", "skin_light_m", "skin_dark_f", "skin_dark_m", "skin_masks", "skin_age", "face_details"]);
     for (const part of manifest.parts) if (part.texture) wanted.add(String(part.texture));
     for (const { id } of HAIR_STYLES) {
       if (id === "bald" || id === "buzz") continue;
@@ -48,7 +48,7 @@ describe("the bundled images", () => {
       expect(hook).toContain(`${name}: require("../../../../assets/avatar/${name}.jpg")`);
       // Powers of two, inside the 2K budget, and in a form a phone's decoder reads.
       const [w, h] = jpgSize(path.join(ASSETS, `${name}.jpg`));
-      expect([1024, 2048]).toContain(w);
+      expect([512, 1024, 2048]).toContain(w);
       expect(h).toBe(w);
     }
   });
@@ -74,6 +74,25 @@ describe("applying them", () => {
     expect(ends.visible).toBe(true);
     // The soft ends must follow the same reshaped hair, not a stale copy.
     expect(ends.geometry).toBe(hair.geometry);
+  });
+
+  it("ages the skin only as far as the Age slider asks, on the right build's face", async () => {
+    const rig = new HumanRig(await loadAvatarScene());
+    rig.isolateMaterials();
+    const aged = (age: number, frame: number, loaded = true) => {
+      const look = buildHumanLook({ ...DEFAULT_CUSTOMIZATION, body: body(frame), face: { blend: [0, 0, 0], sliders: { age } } });
+      const names = texturesFor(rig, look.surface, look.worn);
+      const have = names.filter((n) => loaded || n !== "skin_age");
+      applyHumanLook(rig, look, undefined, new Map(have.map((n) => [n, new THREE.Texture()])));
+      const { uLines } = rig.materialsByRole("skin")[0].userData.surface;
+      return { asks: names.includes("skin_age"), lines: uLines.value.toArray() };
+    };
+    expect(aged(0, -1)).toEqual({ asks: false, lines: [0, 0] });
+    expect(aged(-1, -1)).toEqual({ asks: false, lines: [0, 0] });
+    expect(aged(0.5, -1)).toEqual({ asks: true, lines: [0.5, 0] });
+    expect(aged(1, 1)).toEqual({ asks: true, lines: [0, 1] });
+    // Until the image arrives there is nothing to draw the lines from.
+    expect(aged(1, 1, false).lines).toEqual([0, 0]);
   });
 
   it("finds the lines of three's shaders it edits", () => {

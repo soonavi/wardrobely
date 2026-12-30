@@ -99,6 +99,14 @@ describe("option catalogs", () => {
     }
   });
 
+  it("still offers every tone people have already saved, and the same one to start with", () => {
+    const hexes = SKIN_TONES.map((t) => t.hex);
+    for (const saved of ["#FCE4D2", "#F3D2B3", "#E8BD94", "#D9A579", "#C68A5F", "#B27548", "#96603A", "#7A4A2C", "#5C3521", "#3C2116"]) {
+      expect(hexes).toContain(saved);
+    }
+    expect(DEFAULT_CUSTOMIZATION.skinTone).toBe("#D9A579");
+  });
+
   it("keeps BODY_TYPES in sync with the profiles.build vocabulary", () => {
     expect(BODY_TYPES.map((b) => b.id)).toEqual([
       "slim",

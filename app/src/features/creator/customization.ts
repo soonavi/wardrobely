@@ -102,18 +102,26 @@ export type Customization = {
 export type SwatchOption = { id: string; label: string; hex: string };
 export type ChipOption = { id: string; label: string };
 
-/** ---- Skin tones (fair -> deep), ~10 stops for an inclusive default set. ---- */
+/** ---- Skin tones, fair -> deep, with rosy, golden and olive undertones along the way. ---- */
 export const SKIN_TONES: SwatchOption[] = [
   { id: "porcelain", label: "Porcelain", hex: "#FCE4D2" },
+  { id: "rose", label: "Rose", hex: "#F5D8C6" },
   { id: "fair", label: "Fair", hex: "#F3D2B3" },
+  { id: "beige", label: "Beige", hex: "#E3C39F" },
   { id: "light", label: "Light", hex: "#E8BD94" },
   { id: "light-medium", label: "Light Medium", hex: "#D9A579" },
+  { id: "olive", label: "Olive", hex: "#C9A277" },
+  { id: "honey", label: "Honey", hex: "#C99A6C" },
   { id: "medium", label: "Medium", hex: "#C68A5F" },
+  { id: "olive-tan", label: "Olive Tan", hex: "#A87E59" },
   { id: "medium-tan", label: "Medium Tan", hex: "#B27548" },
   { id: "tan", label: "Tan", hex: "#96603A" },
   { id: "deep-tan", label: "Deep Tan", hex: "#7A4A2C" },
+  { id: "umber", label: "Umber", hex: "#6B4630" },
   { id: "deep", label: "Deep", hex: "#5C3521" },
+  { id: "espresso", label: "Espresso", hex: "#4A2C20" },
   { id: "rich-deep", label: "Rich Deep", hex: "#3C2116" },
+  { id: "ebony", label: "Ebony", hex: "#301C12" },
 ];
 
 /** ---- Hair colors: naturals plus a handful of fun/dyed shades. ---- */
@@ -210,7 +218,7 @@ export const ACCESSORIES: ChipOption[] = [
 
 /** Sensible starting point for a brand-new character. */
 export const DEFAULT_CUSTOMIZATION: Customization = {
-  skinTone: SKIN_TONES[3].hex,
+  skinTone: "#D9A579",
   faceShape: "oval",
   face: EMPTY_FACE,
   eyeColor: EYE_COLORS[0].hex,
