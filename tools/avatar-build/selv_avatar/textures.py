@@ -27,6 +27,11 @@ SKIN = {"light_f": ("young_caucasian_female", "young_lightskinned_female_diffuse
         "light_m": ("young_caucasian_male", "young_lightskinned_male_diffuse.png"),
         "dark_f": ("young_african_female", "young_darkskinned_female_diffuse.png"),
         "dark_m": ("young_african_male", "young_darkskinned_male_diffuse.png")}
+# lines of age: what an old face has that a young one of the same make does not.
+# Where the crop sits in the 2048px skin must match AGE in the app's humanSurface.ts.
+AGED = (("old_caucasian_female", "old_lightskinned_female_diffuse.png", "light_f"),
+        ("old_caucasian_male", "old_lightskinned_male_diffuse.png", "light_m"))
+AGE_X, AGE_Y, AGE_SIZE, AGE_STOPS = 1500, 780, 512, 3.0
 LUM = np.array([0.2126, 0.7152, 0.0722])
 
 
@@ -79,6 +84,27 @@ def fill(img, known, sigma):
     cols = [(ndi.gaussian_filter(small(img[..., i] * k), sigma / 4) + far * img[known, i].mean()) / (kk + far)
             for i in range(img.shape[2])]
     return np.stack([ndi.zoom(c, img.shape[0] / c.shape[0], order=1) for c in cols], axis=-1)
+
+
+def ageing(sysdir, scalp):
+    """Half is no change; each way from it, up to half of AGE_STOPS darker or
+    lighter. Red is a woman's face, green a man's. No colour is kept, so one
+    image serves every skin tone."""
+    def lines(folder, file):
+        L = np.log2(np.maximum(lin(load(os.path.join(cc0_folder(sysdir, "skins", folder), file))) @ LUM, 1e-3))
+        return L - ndi.gaussian_filter(L, 26)
+    size = scalp.shape[0]
+    assert size == 2048
+    clear = 1 - np.clip(ndi.gaussian_filter(ndi.binary_dilation(scalp, iterations=30).astype(np.float32), 12) * 2, 0, 1)
+    crop = np.s_[AGE_Y:AGE_Y + AGE_SIZE, AGE_X:AGE_X + AGE_SIZE]
+    edge = np.minimum(np.arange(AGE_SIZE), np.arange(AGE_SIZE)[::-1]) / 40
+    edge = np.clip(np.minimum(edge[:, None], edge[None]), 0, 1)
+    out = np.full((AGE_SIZE, AGE_SIZE, 3), 0.5, dtype=np.float32)
+    for i, (folder, file, young) in enumerate(AGED):
+        # both have lips, nostrils and eyelids; only the lines should be left
+        d = lines(folder, file) - lines(*SKIN[young])
+        out[..., i] += (np.clip(d, -1.4, 0.7) * clear)[crop] * edge / AGE_STOPS
+    return out
 
 
 def beard_masks(ctx, body, size):
@@ -165,6 +191,8 @@ def build(ctx, body, out: str) -> dict[str, int]:
         # past the edge of the body, carry its colour on, so mipmaps cannot bleed the background in
         img = np.where(skinny[..., None], img, fill(img, skinny, 12 * s))
         save(os.path.join(out, f"skin_{name}.jpg"), enc(img / tone * K), 80, chroma=True)
+
+    save(os.path.join(out, "skin_age.jpg"), ageing(sysdir, scalp), 86)
 
     # ---- hair
     for source in sorted(set(HAIR.values())):

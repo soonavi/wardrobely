@@ -20,6 +20,8 @@ export type HumanTextures = ReadonlyMap<HumanTextureName, THREE.Texture>;
 
 export type HumanSurface = {
   skin: HumanTextureName;
+  /** 0..1 of the lines an old face has. */
+  age: number;
   /** 0..1 of each painted-on hair, in the wearer's own colours. */
   scalp: number;
   beard: number;
@@ -46,13 +48,14 @@ function luminance(hex: string): number {
 export function surfaceFor(c: Customization): HumanSurface {
   const tone = luminance(c.skinTone) < 0.2 ? "dark" : "light";
   const [beard, goatee, mustache] = BEARD[c.facialHair] ?? [0, 0, 0];
-  return { skin: `skin_${tone}_${(c.body?.frame ?? 0) > 0 ? "m" : "f"}`, scalp: SCALP[c.hairStyle] ?? 0.7, beard, goatee, mustache };
+  const age = Math.min(1, Math.max(0, c.face?.sliders.age ?? 0));
+  return { age, skin: `skin_${tone}_${(c.body?.frame ?? 0) > 0 ? "m" : "f"}`, scalp: SCALP[c.hairStyle] ?? 0.7, beard, goatee, mustache };
 }
 
 /** Every image a look needs. */
 export function texturesFor(rig: HumanRig, surface: HumanSurface, worn: readonly string[]): HumanTextureName[] {
   const hair = worn.flatMap((name) => (rig.partInfo.get(name)?.texture as string | undefined) ?? []);
-  return [surface.skin, "skin_masks", "face_details", ...hair];
+  return [surface.skin, "skin_masks", "face_details", ...(surface.age > 0 ? ["skin_age"] : []), ...hair];
 }
 
 /** Settings an image needs before its first upload. */
@@ -87,6 +90,9 @@ function patch(material: THREE.MeshStandardMaterial, key: string, make: () => Un
   return uniforms;
 }
 
+/** Where the lines of age sit in the skin image: corner and size. Matches AGE_* in textures.py. */
+const AGE = { xy: "vec2(0.732421875, 0.380859375)", z: "0.25" };
+
 /** Diffuse light that wraps past the terminator, red furthest, as it does through flesh. */
 const FLESH_LIGHT = "uniform float uDeep;\n" + THREE.ShaderChunk.lights_physical_pars_fragment.replace(
   "reflectedLight.directDiffuse += irradiance * BRDF_Lambert( material.diffuseColor );",
@@ -102,13 +108,21 @@ const skin = (material: THREE.MeshStandardMaterial) =>
     () => ({
       uSkin: { value: null }, uMasks: { value: null }, uOn: { value: 0 },
       uHair: { value: new THREE.Color() }, uBeardColor: { value: new THREE.Color() }, uPaint: { value: new THREE.Vector4() }, uDeep: { value: 1 },
+      uAge: { value: null }, uLines: { value: new THREE.Vector2() },
     }),
     (shader) => {
       shader.fragmentShader = shader.fragmentShader
         .replace("#include <common>", `#include <common>
           uniform sampler2D uSkin; uniform sampler2D uMasks; uniform float uOn;
           uniform vec3 uHair; uniform vec3 uBeardColor; uniform vec4 uPaint; float stubble;
-          const vec2 MOUTH = vec2(0.906, 0.508);`)
+          const vec2 MOUTH = vec2(0.906, 0.508);
+          uniform sampler2D uAge; uniform vec2 uLines;
+          // Stops darker or lighter that age makes the skin here. The image covers only the face.
+          float aged(vec2 at) {
+            vec2 q = (vec2(at.x, 1.0 - at.y) - AGE.xy) / AGE.z;
+            vec2 inside = step(vec2(0.0), q) * step(q, vec2(1.0));
+            return inside.x * inside.y * dot(texture2D(uAge, vec2(q.x, 1.0 - q.y)).rg - 0.5, uLines) * 3.0;
+          }`.replace(/AGE\.(xy|z)/g, (_, k) => AGE[k as "xy" | "z"]))
         .replace("#include <lights_physical_pars_fragment>", FLESH_LIGHT)
         // The vertex colour is a stand-in for the photo's lips.
         .replace("#include <color_fragment>", `
@@ -119,7 +133,7 @@ const skin = (material: THREE.MeshStandardMaterial) =>
             // The scalp and the mustache share a channel; the lip tells them apart.
             bool lip = all(lessThan(abs(vec2(vPic.x, 1.0 - vPic.y) - MOUTH), vec2(0.03, 0.05)));
             vec4 hairs = vec4(lip ? 0.0 : grown.r, grown.g, grown.b, lip ? grown.r : 0.0) * uPaint;
-            diffuseColor.rgb *= photo;
+            diffuseColor.rgb *= photo * exp2(aged(vPic));
             diffuseColor.rgb = mix(diffuseColor.rgb, uHair * 0.8, min(hairs.r, 0.97));
             float beard = min(max(max(hairs.g, hairs.b), hairs.w), 0.95);
             diffuseColor.rgb = mix(diffuseColor.rgb, uBeardColor * 0.8, beard);
@@ -135,6 +149,8 @@ const skin = (material: THREE.MeshStandardMaterial) =>
             float near = clamp(0.0016 / max(length(dx) + length(dy), 1e-6), 0.0, 1.0);
             float h = texture2D(uSkin, vPic).g;
             vec2 slope = vec2(texture2D(uSkin, vPic + dx).g - h, texture2D(uSkin, vPic + dy).g - h) * 0.0035 * near * uDeep;
+            float line = aged(vPic);
+            slope += vec2(aged(vPic + dx) - line, aged(vPic + dy) - line) * 0.0011 * near;
             vec3 px = dFdx(-vViewPosition), py = dFdy(-vViewPosition);
             vec3 r1 = cross(py, normal), r2 = cross(normal, px);
             float det = dot(px, r1) * faceDirection;
@@ -219,11 +235,15 @@ export function applyHumanSurface(rig: HumanRig, surface: HumanSurface, colors: 
   const photo = textures?.get(surface.skin);
   const masks = textures?.get("skin_masks");
   const details = textures?.get("face_details");
+  const lines = textures?.get("skin_age");
   for (const m of rig.materialsByRole("skin")) {
     const u = skin(m);
     u.uSkin.value = photo ?? null;
     u.uMasks.value = masks ?? null;
     u.uOn.value = photo && masks ? 1 : 0;
+    u.uAge.value = lines ?? null;
+    const age = lines ? surface.age : 0;
+    (u.uLines.value as THREE.Vector2).set(surface.skin.endsWith("_f") ? age : 0, surface.skin.endsWith("_m") ? age : 0);
     (u.uHair.value as THREE.Color).copy(colors.hair);
     (u.uBeardColor.value as THREE.Color).copy(colors.beard);
     (u.uPaint.value as THREE.Vector4).set(surface.scalp, surface.beard, surface.goatee, surface.mustache);

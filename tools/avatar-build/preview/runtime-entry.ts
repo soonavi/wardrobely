@@ -43,7 +43,7 @@ export function light(scene: any, renderer: any, THREE: any) {
 export async function init(root: any, THREE: any) {
   rig = new HumanRig(root);
   rig.isolateMaterials();
-  const names = new Set(["light_f", "light_m", "dark_f", "dark_m", "masks"].map((n) => `skin_${n}`).concat("face_details"));
+  const names = new Set(["light_f", "light_m", "dark_f", "dark_m", "masks", "age"].map((n) => `skin_${n}`).concat("face_details"));
   for (const part of rig.manifest.parts) if (part.texture) names.add(String(part.texture));
   await Promise.all(Array.from(names, async (name) => {
     const texture = await new THREE.TextureLoader().loadAsync(`/tex/${name}.jpg`);
