@@ -10,6 +10,7 @@ from __future__ import annotations
 import os
 
 import numpy as np
+from scipy.spatial import cKDTree
 
 from . import geom
 from .parts import Material, Part
@@ -168,18 +169,79 @@ def knot(p: Proxy, ctx) -> None:
     p.quad_uvs = np.concatenate([p.quad_uvs[keep], np.stack([uv(i, j), uv(i, j + 1), uv(i + 1, j + 1), uv(i + 1, j)], axis=1)])
 
 
+# clumps of drawn coils in the afro's image: top left corners, and their size
+COILS = ((0.16, 0.50), (0.32, 0.50), (0.48, 0.50))
+COIL_SIZE = 0.15
+
+
+def afro(p: Proxy, ctx) -> None:
+    """A round afro: the source's outer shell blown up into a ball from the
+    hairline out, and covered in short curls. The source stands its curls on
+    end in rows, which show as bands across the front."""
+    # the source is two whole shells and a few hundred loose cards
+    q, uv = p.quads, p.quad_uvs
+    shell = (uv[:, :, 0].max(axis=1) < 0.655) & (uv[:, :, 1].max(axis=1) < 0.465)
+    shell &= uv[:, :, 1].min(axis=1) > 0.06
+    p.quads, p.quad_uvs = q[shell], uv[shell]
+    rounder(p)
+    q, V = p.quads, p.V
+    used = np.unique(q)
+    e = np.sort(np.stack([q, np.roll(q, -1, axis=1)], axis=2).reshape(-1, 2), axis=1)
+    edges, count = np.unique(e, axis=0, return_counts=True)
+    hairline = cKDTree(V[np.unique(edges[count == 1])])
+    brow = float(ctx.P0[ctx.mh.base.group_verts("helper-l-eye"), 1].mean()) + 0.02
+    centre = np.array([0.0, brow + 0.045, float(V[used, 2].mean()) - 0.004])
+    size = np.array([0.142, 0.138, 0.148])
+    away = V[used] - centre
+    ball = away / np.linalg.norm(away / size, axis=1, keepdims=True)
+    t = _smooth(hairline.query(V[used])[0] / 0.055 + 0.12)[:, None]
+    lump = 1 + 0.012 * np.sin(away @ [61, 23, 37]) * np.sin(away @ [-29, 53, 41])
+    V[used] += (ball * lump[:, None] - away) * t
+    for _ in range(4):
+        acc, deg = np.zeros_like(V), np.zeros(len(V))
+        for i, j in ((0, 1), (1, 0)):
+            np.add.at(acc, edges[:, i], V[edges[:, j]])
+            np.add.at(deg, edges[:, i], 1)
+        inner = np.setdiff1d(used, np.unique(edges[count == 1]))
+        V[inner] += 0.5 * (acc[inner] / deg[inner, None] - V[inner])
+    # curls: small cards lying at random angles, so none lines up with its neighbour
+    rng = np.random.default_rng(7)
+    A, B, C, D = (V[q[:, k]] for k in range(4))
+    n = np.cross(C - A, D - B)
+    area = np.linalg.norm(n, axis=1)
+    N = 2600
+    f = rng.choice(len(q), N, p=area / area.sum())
+    s, r = rng.random((2, N, 1))
+    root = (A[f] * (1 - s) + B[f] * s) * (1 - r) + (D[f] * (1 - s) + C[f] * s) * r
+    out = geom.unit(n[f])
+    out *= np.sign(np.einsum("ij,ij->i", out, root - centre))[:, None]
+    side = geom.unit(np.cross(out, geom.unit(rng.normal(size=(N, 3)))))
+    along = np.cross(side, out)
+    # shorter by the hairline, so the forehead stays clear
+    room = _smooth(hairline.query(root)[0] / 0.05)[:, None]
+    long = (0.008 + 0.010 * room) * rng.uniform(0.8, 1.25, (N, 1))
+    wide = long * rng.uniform(0.8, 1.2, (N, 1))
+    lean = np.radians(rng.uniform(8, 26, (N, 1)))
+    up = along * np.cos(lean) + out * np.sin(lean)
+    low = root - out * 0.002 - up * long * 0.25
+    base = len(V)
+    # wound to face outward
+    p.V = np.concatenate([V, low - side * wide, low + side * wide, low + side * wide + up * long * 1.5, low - side * wide + up * long * 1.5])
+    i = base + np.arange(N)
+    cards = np.stack([i, i + N, i + 2 * N, i + 3 * N], axis=1)
+    facing = np.einsum("ij,ij->i", np.cross(p.V[cards[:, 1]] - p.V[cards[:, 0]], p.V[cards[:, 3]] - p.V[cards[:, 0]]), out)
+    tile = np.asarray(COILS)[rng.integers(len(COILS), size=N)]
+    cuv = np.stack([tile + COIL_SIZE * np.array([a, b]) for a, b in ((0, 1), (1, 1), (1, 0), (0, 0))], axis=1)
+    back = facing < 0
+    cards[back], cuv[back] = cards[back][:, ::-1], cuv[back][:, ::-1]
+    p.quads, p.quad_uvs = np.concatenate([q, cards]), np.concatenate([p.quad_uvs, cuv])
+
+
 def shape_hair(p: Proxy, style: str, ctx) -> None:
     """Styles the source set lacks, made from the nearest one it has."""
     V = p.V
     brow = float(ctx.P0[ctx.mh.base.group_verts("helper-l-eye"), 1].mean()) + 0.02
     axis = np.array([0.0, 0.0, float(V[:, 2].mean())])
-    if style == "afro":
-        away = V - (axis + [0, brow, 0])
-        d = np.linalg.norm(away, axis=1, keepdims=True)
-        rise = _smooth((V[:, 1] - brow + 0.03) / 0.09) * (1 - 0.35 * _smooth((V[:, 2] - axis[2] - 0.03) / 0.06))
-        back = _smooth((axis[2] - V[:, 2] + 0.03) / 0.08)
-        grow = 0.052 * np.maximum(rise, 0.8 * back)
-        V = V + away / d * grow[:, None]
     if style == "curly":
         # ringlets: each lock a coil of its own, looser toward the crown
         away = V - (axis + [0, brow, 0])
@@ -213,7 +275,7 @@ HAIR = {
     "ponytail": "ponytail01", "braids": "braid01", "afro": "afro01",
     "curly": "bob02", "wavy": "long01", "bun": "ponytail01",
 }
-COARSE = ("short03", "bob02", "long01", "afro01")
+COARSE = ("short03", "bob02", "long01")
 
 
 def hair_parts(ctx) -> list[Part]:
@@ -226,13 +288,17 @@ def hair_parts(ctx) -> list[Part]:
             rounder(p)
         if style == "bun":
             knot(p, ctx)
+        if style == "afro":
+            afro(p, ctx)
         shape_hair(p, style, ctx)
         p.split()
         out.append(Part(
             name=f"Hair_{style}", positions=p.P, tris=p.tris, uvs=p.uv, weld=p.weld,
             material=Material(f"Hair_{style}", color=(0.2, 0.13, 0.09, 1), roughness=0.5, double_sided=True, role="hair"),
             kind="hair", bind_surface="head", visible=(style == "short"),
-            meta={"id": style, "offset": "world", "texture": f"hair_{source}"},
+            meta={"id": style, "offset": "world", "texture": f"hair_{source}",
+                  # coils scatter light every way; they do not shine
+                  **({"sheen": 0.12} if style == "afro" else {})},
         ))
     return out
 

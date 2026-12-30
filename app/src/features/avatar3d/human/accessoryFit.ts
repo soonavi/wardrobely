@@ -13,6 +13,8 @@ export type Crown = [columns: number, stride: number, topRow: number, rimRow: nu
 
 /** Hair stays this far inside the crown. */
 const HAIR_GAP = 0.003;
+/** Nobody sees hair well under the crown, and big curls span its folds: hold it further in. */
+const DEEP_GAP = 0.009;
 /** Room for hair this many radians below the rim: held in at first, then free. */
 const flare = (below: number) => 0.05 * below + 5 * Math.max(0, below - 0.7) ** 2;
 
@@ -56,7 +58,7 @@ export function pressUnderCrown(hair: Float32Array, hat: Float32Array, crown: Cr
       const t = a - b > 1e-6 ? Math.min(1, Math.max(0, (a - p) / (a - b))) : 0;
       limit = rad[c + k - 1] + (rad[c + k] - rad[c + k - 1]) * t;
     }
-    limit -= HAIR_GAP;
+    limit -= HAIR_GAP + DEEP_GAP * Math.min(1, Math.max(0, (p - phi[rim]) / 0.12));
     if (r <= limit) continue;
     const s = limit / r;
     hair[i] = cx + x * s; hair[i + 1] = cy + y * s; hair[i + 2] = cz + z * s;
@@ -83,7 +85,7 @@ const LINK = 0.028;
 /** A strap eases from its own lift to its bag's over this length. */
 const EASE = 0.12;
 
-const cellKey = (x: number, y: number, z: number) => (x + 512) * 1048576 + (y + 512) * 1024 + (z + 512);
+export const cellKey = (x: number, y: number, z: number) => (x + 512) * 1048576 + (y + 512) * 1024 + (z + 512);
 
 /** Buckets the cloth near `points`; far cloth cannot matter and is left out. */
 function bucketCloth(cloth: readonly Float32Array[], points: Float32Array): Map<number, number[]> {
@@ -225,6 +227,42 @@ export function liftOverCloth(p: Float32Array, groups: readonly FitGroup[], clot
   return true;
 }
 
+/**
+ * Share each vertex's push with the ones around it, so a surface bends instead of
+ * tearing. No vertex ends with less than it needs itself.
+ */
+export function shareWithNeighbours(push: Float32Array, index: ArrayLike<number>, passes: number): Float32Array {
+  const n = push.length / 3;
+  const still = new Uint8Array(n);
+  for (let v = 0; v < n; v++) still[v] = push[v * 3] === 0 && push[v * 3 + 1] === 0 && push[v * 3 + 2] === 0 ? 1 : 0;
+  // How many neighbours each vertex has, counting those that do not move.
+  const count = new Uint16Array(n);
+  for (let i = 0; i < index.length; i++) count[index[i]] += 2;
+  for (let pass = 0; pass < passes; pass++) {
+    const sum = new Float32Array(push.length);
+    for (let t = 0; t < index.length; t += 3) {
+      const i = index[t], j = index[t + 1], l = index[t + 2];
+      if (still[i] && still[j] && still[l]) continue;
+      const a = i * 3, b = j * 3, c = l * 3;
+      for (let k = 0; k < 3; k++) {
+        const x = push[a + k], y = push[b + k], z = push[c + k];
+        sum[a + k] += y + z; sum[b + k] += x + z; sum[c + k] += x + y;
+      }
+    }
+    const next = push.slice();
+    for (let v = 0; v < n; v++) {
+      const a = v * 3;
+      if (!count[v] || (sum[a] === 0 && sum[a + 1] === 0 && sum[a + 2] === 0)) continue;
+      const x = sum[a] / count[v], y = sum[a + 1] / count[v], z = sum[a + 2] / count[v];
+      if (x * x + y * y + z * z <= push[a] ** 2 + push[a + 1] ** 2 + push[a + 2] ** 2) continue;
+      next[a] = x; next[a + 1] = y; next[a + 2] = z;
+      still[v] = 0;
+    }
+    push = next;
+  }
+  return push;
+}
+
 /** A layer hair lies on: points and their outward normals. */
 export type Layer = { at: Float32Array; normal: Float32Array };
 
@@ -255,7 +293,7 @@ export function layHairOver(hair: Float32Array, index: ArrayLike<number>, layers
       else cells.set(key, [i]);
     }
     const n = hair.length / 3;
-    let push = new Float32Array(hair.length);
+    let push: Float32Array = new Float32Array(hair.length);
     let any = false;
     for (let v = 0; v < n; v++) {
       const x = hair[v * 3], y = hair[v * 3 + 1], z = hair[v * 3 + 2];
@@ -280,25 +318,7 @@ export function layHairOver(hair: Float32Array, index: ArrayLike<number>, layers
     }
     if (!any) continue;
     moved = true;
-    for (let pass = 0; pass < 6; pass++) {
-      const sum = new Float32Array(hair.length), count = new Uint16Array(n);
-      for (let t = 0; t < index.length; t += 3) {
-        for (let e = 0; e < 3; e++) {
-          const a = index[t + e], b = index[t + ((e + 1) % 3)];
-          for (let k = 0; k < 3; k++) { sum[a * 3 + k] += push[b * 3 + k]; sum[b * 3 + k] += push[a * 3 + k]; }
-          count[a]++; count[b]++;
-        }
-      }
-      const next = Float32Array.from(push);
-      for (let v = 0; v < n; v++) {
-        if (!count[v]) continue;
-        const x = sum[v * 3] / count[v], y = sum[v * 3 + 1] / count[v], z = sum[v * 3 + 2] / count[v];
-        // Never less than it needs itself.
-        if (Math.hypot(x, y, z) <= Math.hypot(push[v * 3], push[v * 3 + 1], push[v * 3 + 2])) continue;
-        next[v * 3] = x; next[v * 3 + 1] = y; next[v * 3 + 2] = z;
-      }
-      push = next;
-    }
+    push = shareWithNeighbours(push, index, 6);
     for (let i = 0; i < hair.length; i++) hair[i] += push[i];
   }
   return moved;
