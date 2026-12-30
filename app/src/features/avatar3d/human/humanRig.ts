@@ -439,14 +439,13 @@ export class HumanRig {
       local[i * 3 + 1] = dx * f[3] + dy * f[4] + dz * f[5];
       local[i * 3 + 2] = dx * f[6] + dy * f[7] + dz * f[8];
     }
-    const weldAttr = shared.getAttribute("_weld") as THREE.BufferAttribute | undefined;
-    const weld = weldAttr ? Int32Array.from(attributeAsUint(weldAttr, 1)) : null;
+    // The fourth number is which vertices share a place, counted from 1; 0 for parts with no seams.
+    const weld = bind.itemSize > 3 && bind.getW(0) > 0 ? Int32Array.from({ length: n }, (_, i) => bind.getW(i) - 1) : null;
     // Private copy without the binding attributes: they are in typed arrays
     // now and the GPU has no use for them.
     const own = shared.clone();
     own.deleteAttribute("_bind");
     own.deleteAttribute("_bindw");
-    if (weldAttr) own.deleteAttribute("_weld");
     mesh.geometry = own;
     this.ownedGeometries.add(own);
     const part: SurfacePart = { mesh, ids, bary, local, rest: pos, weld, worldOffset, stale: true, index0: own.getIndex()?.array ?? [] };

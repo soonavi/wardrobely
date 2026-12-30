@@ -141,10 +141,24 @@ export function drapeOverShoes(cloth: Float32Array, shoes: Float32Array, gap = 0
       }
     }
     const top = reach.floor + STEP * LEVELS;
-    moved = reseat(cloth, reach, (r, a, y) => {
-      const need = read(reach, a, Math.max((y - reach.floor) / STEP, first)) + gap - r;
-      return need <= 0 || y >= top ? r : r + Math.min(need, most) * (1 - smoothstep(top - 0.05, top, y));
-    }) || moved;
+    // How far the innermost cloth of each patch must go. The whole patch then
+    // goes that far together, so folds and the turned-in hem keep their depth.
+    const need = new Float32Array(ANGLES * LEVELS);
+    const patch = (level: number, a: number) => Math.min(Math.max(level, 0), LEVELS - 1) * ANGLES + ((a + ANGLES) % ANGLES);
+    for (let i = 0; i < cloth.length; i += 3) {
+      const x = cloth[i], y = cloth[i + 1], z = cloth[i + 2];
+      if (x * side <= 0 || y >= top) continue;
+      const a = direction(reach, x, z), level = (y - reach.floor) / STEP;
+      const short = read(reach, a, Math.max(level, first)) + gap - Math.hypot(x - reach.cx, z - reach.cz);
+      if (short <= 0) continue;
+      for (let l = -1; l <= 1; l++) for (let b = -1; b <= 1; b++) {
+        const k = patch(Math.floor(level) + l, Math.floor(a) + b);
+        need[k] = Math.max(need[k], Math.min(short, most));
+      }
+    }
+    const push: Reach = { ...reach, at: need };
+    moved = reseat(cloth, reach, (r, a, y) =>
+      y >= top ? r : r + read(push, a, (y - reach.floor) / STEP) * (1 - smoothstep(top - 0.05, top, y))) || moved;
   }
   return moved;
 }

@@ -69,7 +69,8 @@ describe("selv-human.glb (the file)", () => {
   });
 
   it("stays inside its size budget", () => {
-    expect(bytes).toBeLessThan(16 * 1024 * 1024);
+    // Raised from 16 MiB when clothes became modelled garments.
+    expect(bytes).toBeLessThan(22_000_000);
   });
 
   it("carries a manifest with calibrated targets", () => {

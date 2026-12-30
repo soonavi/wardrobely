@@ -225,7 +225,7 @@ function lay(rig: HumanRig, part: string, mesh: THREE.Mesh, choice: FabricChoice
   u.uWeave.value = weave;
   u.uRumple.value = rumple;
   u.uHas.value.set(weave ? 1 : 0, rumple ? 1 : 0);
-  u.uLay.value.set(1 / f.tile, 1 / f.rumpleTile, f.relief, f.rumple * (folded || stiff ? 0.45 : 1));
+  u.uLay.value.set(1 / f.tile, 1 / f.rumpleTile, f.relief, f.rumple * (folded || stiff ? 0.28 : 1));
   // A photo already shows its cloth's lights and darks, and its fade.
   u.uDye.value.set(f.light * (photo ? 0.4 : 1), photo ? 0 : f.blotch, f.specular, choice.wear);
   u.uFuzz.value.set(f.sheen, 1 + 3 * (1 - f.sheenRoughness));

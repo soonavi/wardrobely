@@ -153,7 +153,9 @@ class GLB:
         if normals is not None:
             attrs["NORMAL"] = self.accessor(normals)
         if uvs is not None:
-            attrs["TEXCOORD_0"] = self.accessor(uvs)
+            # sixteen bits are a thirtieth of a pixel in a 2048 px image
+            tight = float(uvs.min()) >= 0.0 and float(uvs.max()) <= 1.0
+            attrs["TEXCOORD_0"] = self.accessor(np.round(uvs * 65535.0), USHORT, normalized=True) if tight else self.accessor(uvs)
         if colors is not None:
             # 8-bit normalised colour: a quarter of the bytes of float, and
             # tints do not need more than 256 levels.

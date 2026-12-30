@@ -209,10 +209,10 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     """The always-on base layer. The body underneath is anatomically shaped;
     this is what makes the avatar presentable with nothing else equipped."""
     top = tops.base_top(suit, suit.y_underbust - 0.045)
-    bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, min_gap=0.003)
+    bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, min_gap=0.003).compact()
     return {
         "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "vest": True, "relax": [top.chest, 24]}),
-        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}}),
+        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}, "relax": [len(bottom.V), 10]}),
     }
 
 

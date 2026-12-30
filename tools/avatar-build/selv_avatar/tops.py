@@ -927,7 +927,12 @@ class Tops:
         half = np.interp(c.V[:, 1], edge[o, 1], ndi.gaussian_filter1d(wide, 25), right=0.0) * 1.15 + 0.001
         x = np.abs(c.V[:, 0])
         back = c.V[:, 2] < s.torso_z
-        c.V[:, 0] -= np.where(back, np.sign(c.V[:, 0]) * np.minimum(half, x) * (1 - ramp(x, half, half + 0.08)), 0)
+        side = np.sign(c.V[:, 0])
+        c.V[:, 0] -= np.where(back, side * np.minimum(half, x) * (1 - ramp(x, half, half + 0.08)), 0)
+        # one side laps under the other, or a body wider at the hip parts them
+        under = np.where(back & (side < 0), ramp(half, 0.001, 0.006) * (1 - ramp(np.abs(c.V[:, 0]), 0.0, 0.10)), 0)
+        c.V[:, 0] += 0.034 * under
+        c.V[:, 2] += 0.006 * under
 
     def _straighten(self, c: Cloth, top: float) -> None:
         """Lay the edge of each front below the collar on one even line."""

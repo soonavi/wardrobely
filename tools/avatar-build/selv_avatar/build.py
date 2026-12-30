@@ -65,11 +65,14 @@ class Context:
         the shoulders and spans the bust, whatever the body's shape."""
         tris = self.group_tris("body")
         tights = self.group_tris("helper-tights")
+        middle = self.joint("upperarm_l")[2] + 0.01
         waist, top = self.joint("spine_02")[1] - 0.03, self.joint("upperarm_l")[1] - 0.06
 
         def chest(t):
             c = self.P0[t].mean(axis=1)
-            return (np.abs(c[:, 0]) < 0.24) & (c[:, 1] > waist) & (c[:, 1] < top)
+            # only the front: the back needs no spanning, and on broad shoulders
+            # the two surfaces part there and leave a ledge
+            return (np.abs(c[:, 0]) < 0.24) & (c[:, 1] > waist) & (c[:, 1] < top) & (c[:, 2] > middle)
         return np.concatenate([tris[~chest(tris)], tights[chest(tights)]])
 
     def hang_tris(self) -> np.ndarray:
@@ -257,15 +260,15 @@ def emit_part(glb: GLB, ctx: Context, part: Part, materials: dict, skin: int | N
         t, bary, _ = surf.closest(part.positions if part.anchors is None else part.anchors)
         ids = surf.tris[t]
         pad = np.zeros((len(ids), 1))
-        custom["_BIND"] = (np.concatenate([ids, pad], axis=1), USHORT, False)
+        # the spare fourth number says which vertices share a place, from 1
+        same = pad if weld is None else weld.reshape(-1, 1) + 1
+        custom["_BIND"] = (np.concatenate([ids, same], axis=1), USHORT, False)
         w16 = np.clip(np.round(np.clip(bary, 0.0, 1.0) * 65535.0), 0, 65535)
         custom["_BINDW"] = (np.concatenate([w16, pad], axis=1), USHORT, True)
         if part.skinned:
             joints, weights = blend_weights(rig, ids, bary) if part.skin_weights is None else part.skin_weights
             if part.meta.get("skirt"):
                 joints, weights = share_legs(rig, joints, weights, part.positions[:, 0])
-    if weld is not None and part.mhid is None:
-        custom["_WELD"] = weld.astype(np.float32)
 
     m = part.material
     if m.name not in materials:
