@@ -5,6 +5,7 @@
 import { HumanRig, OPTIONAL_KINDS } from "../../../app/src/features/avatar3d/human/humanRig";
 import { DEFAULT_HUMAN_SHAPE, resolveShapeWeights, type HumanShape } from "../../../app/src/features/avatar3d/human/humanShape";
 import { applyHumanLook, buildHumanLook, type HumanEquipped } from "../../../app/src/features/avatar3d/human/humanLook";
+import { detailTextures } from "../../../app/src/features/avatar3d/human/garmentDetail";
 import { prepareTexture } from "../../../app/src/features/avatar3d/human/humanSurface";
 import { installStudio } from "../../../app/src/features/avatar3d/human/studioSet";
 import type { StudioQuality } from "../../../app/src/features/avatar3d/human/studioQuality";
@@ -54,6 +55,7 @@ export async function init(root: any, THREE: any) {
   rig.isolateMaterials();
   const names = new Set(["light_f", "light_m", "dark_f", "dark_m", "masks"].map((n) => `skin_${n}`).concat("face_details"));
   for (const part of rig.manifest.parts) if (part.texture) names.add(String(part.texture));
+  for (const name of detailTextures(rig, Array.from(rig.parts.keys()))) names.add(name);
   await Promise.all(Array.from(names, async (name) => {
     const texture = await new THREE.TextureLoader().loadAsync(`/tex/${name}.jpg`);
     prepareTexture(name, texture);

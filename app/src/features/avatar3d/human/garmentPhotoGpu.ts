@@ -9,6 +9,8 @@
 import * as THREE from "three";
 
 import { analyzePhoto, fitPhotoToMesh, openFrontDistance, type PhotoAnalysis, type PhotoPlan } from "./garmentPhoto";
+import { patchMaterial } from "./garmentDetail";
+import { openSwing, parseFronts } from "./garmentOpen";
 import type { HumanRig } from "./humanRig";
 
 const SIZE = 96;
@@ -102,14 +104,13 @@ function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
     uOpen: { value: 0 },
   };
   material.userData.photo = uniforms;
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+  patchMaterial(material, KEY, () => uniforms, (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
-        attribute vec2 aPhotoUv; attribute vec2 aSleeveUv; attribute vec3 aPhotoMix; attribute float aOpen; varying float vOpen;
+        attribute vec2 aPhotoUv; attribute vec2 aSleeveUv; attribute vec3 aPhotoMix; attribute float aOpen; attribute vec3 aSwing; uniform float uOpen; varying float vOpen;
         varying vec2 vPhotoUv; varying vec2 vSleeveUv; varying vec3 vPhotoMix;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        vPhotoUv = aPhotoUv; vSleeveUv = aSleeveUv; vPhotoMix = aPhotoMix; vOpen = aOpen;`);
+        vPhotoUv = aPhotoUv; vSleeveUv = aSleeveUv; vPhotoMix = aPhotoMix; vOpen = aOpen; transformed += aSwing * uOpen;`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
         uniform sampler2D uPhoto; uniform vec3 uSleeve; uniform vec4 uPatch; uniform float uAllOver; uniform float uOn; uniform float uOpen; varying float vOpen;
@@ -127,9 +128,7 @@ function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
           vec3 arms = mix(uSleeve, cloth.rgb, cloth.a * uAllOver);
           diffuseColor.rgb = mix(trunk, arms, smoothstep(0.4, 0.6, vPhotoMix.x));
         }`);
-  };
-  material.customProgramCacheKey = () => KEY;
-  material.needsUpdate = true;
+  });
   return uniforms;
 }
 
@@ -148,8 +147,8 @@ function openShadow(rig: HumanRig, mesh: THREE.Mesh, uOpen: PhotoUniforms["uOpen
   depth.onBeforeCompile = (shader) => {
     shader.uniforms.uOpen = uOpen;
     shader.vertexShader = shader.vertexShader
-      .replace("#include <common>", "#include <common>\nattribute float aOpen; varying float vOpen;")
-      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvOpen = aOpen;");
+      .replace("#include <common>", "#include <common>\nattribute float aOpen; attribute vec3 aSwing; uniform float uOpen; varying float vOpen;")
+      .replace("#include <begin_vertex>", "#include <begin_vertex>\nvOpen = aOpen; transformed += aSwing * uOpen;");
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", "#include <common>\nuniform float uOpen; varying float vOpen;")
       .replace("#include <map_fragment>", "if (uOpen > 0.5 && vOpen < 0.0) discard;\n#include <map_fragment>");
@@ -165,7 +164,13 @@ export function setGarmentOpen(rig: HumanRig, part: string, open: boolean): void
   const material = mesh.material as THREE.MeshStandardMaterial;
   if (!open && !material.userData.photo) return;
   const rest = open && !mesh.geometry.getAttribute("aOpen") ? rig.garmentRest(part) : null;
-  if (rest) mesh.geometry.setAttribute("aOpen", new THREE.BufferAttribute(openFrontDistance(rest), 1));
+  if (rest) {
+    // Two fronts swing apart; a garment cut in one piece has its middle left out.
+    const fronts = parseFronts(rig.partInfo.get(part)?.fronts);
+    const cut = fronts ? new Float32Array(rest.positions.length / 3).fill(1) : openFrontDistance(rest);
+    mesh.geometry.setAttribute("aOpen", new THREE.BufferAttribute(cut, 1));
+    if (fronts) mesh.geometry.setAttribute("aSwing", new THREE.BufferAttribute(openSwing(rest, fronts), 3));
+  }
   const { uOpen } = photoUniforms(material);
   openShadow(rig, mesh as THREE.Mesh, uOpen);
   uOpen.value = open && mesh.geometry.getAttribute("aOpen") ? 1 : 0;

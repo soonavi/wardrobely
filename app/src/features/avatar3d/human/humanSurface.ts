@@ -10,6 +10,7 @@
 import * as THREE from "three";
 
 import type { Customization } from "../../creator/customization";
+import { detailTextures } from "./garmentDetail";
 import type { HumanRig } from "./humanRig";
 
 /** Linear value the skin images store for "exactly the wearer's tone". Matches K in textures.py. */
@@ -52,7 +53,7 @@ export function surfaceFor(c: Customization): HumanSurface {
 /** Every image a look needs. */
 export function texturesFor(rig: HumanRig, surface: HumanSurface, worn: readonly string[]): HumanTextureName[] {
   const hair = worn.flatMap((name) => (rig.partInfo.get(name)?.texture as string | undefined) ?? []);
-  return [surface.skin, "skin_masks", "face_details", ...hair];
+  return [surface.skin, "skin_masks", "face_details", ...hair, ...detailTextures(rig, worn)];
 }
 
 /** Settings an image needs before its first upload. */

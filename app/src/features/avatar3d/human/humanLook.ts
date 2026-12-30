@@ -10,6 +10,7 @@ import * as THREE from "three";
 
 import type { Customization } from "../../creator/customization";
 import type { EquippedGarments, GarmentVisual } from "../CharacterAvatar";
+import { applyGarmentDetail } from "./garmentDetail";
 import { planPhoto } from "./garmentPhoto";
 import { applyGarmentPhoto, clearGarmentPhoto, setGarmentOpen } from "./garmentPhotoGpu";
 import { pickGarmentTemplate, templatePartName, TEMPLATE_INFO, type GarmentTemplateId } from "./garmentTemplates";
@@ -115,7 +116,8 @@ export function buildHumanLook(
     const covers = TEMPLATE_INFO[template].covers;
     // Over something else, outerwear hangs open so you can see the something.
     const open = covers === "outer" && garments.some((g) => g.slot === "top");
-    if (covers === "torso" || covers === "outer" || covers === "full") torsoCovered = true;
+    // A jacket shows what is under it at the neck, so it does not count.
+    if (covers === "torso" || covers === "full") torsoCovered = true;
     if (covers === "legs") legsCovered = true;
     const part = templatePartName(template);
     if (garments.some((g) => g.part === part)) return;
@@ -194,6 +196,7 @@ export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentP
     if (!photo || !plan || !applyGarmentPhoto(rig, g.part, photo.texture, photo.analysis, plan)) clearGarmentPhoto(mesh);
     setGarmentOpen(rig, g.part, g.open ?? false);
   }
+  applyGarmentDetail(rig, textures);
   for (const mesh of rig.parts.values()) {
     const { transparent, alphaTest } = mesh.material as THREE.Material;
     // Soft-edged cards (brows, lashes) would cast their whole rectangle.
