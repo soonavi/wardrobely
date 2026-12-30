@@ -838,12 +838,12 @@ class Tops:
         s = self.suit
         c = self.jacket05.cloth.copy()
         ease(s, c, 0.007, 0.3, taper=0.0, collar=True)
-        # the lower pocket flaps stop short of the front: lap them over the gap
+        # the lower pockets and their flaps stop short of the front: lap them over the gap
         e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]]])
         _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(c.V),) * 2), directed=False)
         for i in np.unique(lab):
             q = c.V[lab == i]
-            if q[:, 2].min() > s.torso_z and q[:, 1].min() > s.y_waist - 0.15 and np.ptp(q[:, 1]) < 0.09 and q[:, 1].max() < s.y_underbust - 0.05:
+            if q[:, 2].min() > s.torso_z and q[:, 1].min() > s.y_waist - 0.30 and np.ptp(q[:, 1]) < 0.14 and q[:, 1].max() < s.y_underbust - 0.05:
                 x = np.abs(q[:, 0])
                 c.V[lab == i, 0] -= np.sign(q[:, 0]) * 0.006 * (1 - ramp(x, x.min(), x.min() + 0.02))
                 c.V[lab == i, 2] += 0.0015
@@ -886,6 +886,10 @@ class Tops:
         self._vent(c)
         for _ in range(2):
             self._straighten(c, s.y_chest + 0.02)
+        # the left front laps over the right one, clear of it
+        lap = 1 - ramp(np.abs(c.V[:, 0]), 0.045, 0.10)
+        lap *= 1 - ramp(c.V[:, 1], s.y_chest - 0.02, s.y_chest + 0.08)
+        c.V[:, 2] += np.where(fronts(s, c) > 0, 0.007, np.where(fronts(s, c) < 0, -0.005, 0)) * lap
         with Welded(c) as w:
             smooth(w, iterations=2, lam=0.4)
         c.attrs["plain"] = np.zeros(len(c.V))
@@ -1092,8 +1096,9 @@ def base_top(suit, hem: float) -> Cloth:
         lift = np.maximum(lift * (1 - front), acc / deg)
     c.V = c.V + n * lift[:, None]
     push_out(c, suit.body, 0.004 * (1 - front) - 0.05 * front)
-    # the chest first: the app evens that part out again on the shaped body
-    chest = ((c.V[:, 2] > suit.torso_z - 0.02) & (c.V[:, 1] < suit.y_chest + 0.12)
+    # below the straps first: the app evens that part out again on the shaped
+    # body, over the step between the surfaces it is bound to as well
+    chest = ((c.V[:, 1] < suit.y_chest + 0.14)
              & (c.V[:, 1] > float(c.V[:, 1].min()) + 0.02))
     order = np.argsort(~chest, kind="stable")
     back = np.empty_like(order)
