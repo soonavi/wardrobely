@@ -121,6 +121,11 @@ stubble and beards in their hair colour, and does the skin and hair shading.
 After changing either, or a starting face, rebuild and re-photograph the
 gallery: `node preview/faces.mjs --runtime /tmp/runtime.js`.
 
+**Clothes stay outside the skin** at run time, not in the build: the app lifts
+any cloth a body shape has sunk (`human/clothFit.ts`). The afro is grown here
+(`proxies.afro`) from the source's outer shell plus small cards of coils that
+`textures.coils` draws into its image.
+
 ## Layout
 
 ```

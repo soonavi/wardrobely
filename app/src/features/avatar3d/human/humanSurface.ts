@@ -144,9 +144,9 @@ const skin = (material: THREE.MeshStandardMaterial) =>
   );
 
 const strands = (material: THREE.MeshStandardMaterial) =>
-  patch(material, "selv-strands", () => ({ uMap: { value: null }, uOn: { value: 0 } }), (shader) => {
+  patch(material, "selv-strands", () => ({ uMap: { value: null }, uOn: { value: 0 }, uSheen: { value: 1 } }), (shader) => {
     shader.fragmentShader = shader.fragmentShader
-      .replace("#include <common>", "#include <common>\nuniform sampler2D uMap; uniform float uOn;")
+      .replace("#include <common>", "#include <common>\nuniform sampler2D uMap; uniform float uOn; uniform float uSheen;")
       .replace("#include <color_fragment>", `#include <color_fragment>
         if (uOn > 0.5) {
           vec2 strand = texture2D(uMap, vPic).rg;
@@ -156,7 +156,8 @@ const strands = (material: THREE.MeshStandardMaterial) =>
       .replace("#include <roughnessmap_fragment>", "float roughnessFactor = 0.62;")
       // Light glancing off hair picks up its colour.
       .replace("#include <lights_physical_fragment>", `#include <lights_physical_fragment>
-        material.specularColor = 0.012 + 0.16 * sqrt(diffuseColor.rgb) * (0.3 + dot(diffuseColor.rgb, vec3(0.6)));`)
+        material.specularColor = uSheen * (0.012 + 0.16 * sqrt(diffuseColor.rgb) * (0.3 + dot(diffuseColor.rgb, vec3(0.6))));
+        material.specularF90 = uSheen;`)
       // Cards are lit by the head they lie on, whichever side of one you see.
       .replace("#include <normal_fragment_begin>", THREE.ShaderChunk.normal_fragment_begin.replace("normal *= faceDirection;", ""));
   });
@@ -184,7 +185,7 @@ const iris = (material: THREE.MeshStandardMaterial) =>
  * The solid pass keeps only strands that are mostly there, so hair sorts
  * against itself. This second pass blends in the fine ends it cut off.
  */
-function wisps(rig: HumanRig, mesh: THREE.SkinnedMesh, solid: THREE.MeshStandardMaterial, map: THREE.Texture | undefined): void {
+function wisps(rig: HumanRig, mesh: THREE.SkinnedMesh, solid: THREE.MeshStandardMaterial, map: THREE.Texture | undefined, sheen: number): void {
   let ends = mesh.userData.wisps as THREE.SkinnedMesh | undefined;
   if (!ends) {
     const m = rig.own(solid.clone());
@@ -205,6 +206,7 @@ function wisps(rig: HumanRig, mesh: THREE.SkinnedMesh, solid: THREE.MeshStandard
   const u = strands(m);
   u.uMap.value = map ?? null;
   u.uOn.value = map ? 1 : 0;
+  u.uSheen.value = sheen;
   ends.visible = !!map;
 }
 
@@ -235,11 +237,14 @@ export function applyHumanSurface(rig: HumanRig, surface: HumanSurface, colors: 
     const map = rig.partInfo.get(name)?.texture as string | undefined;
     if (!map || !mesh.visible) continue;
     const m = mesh.material as THREE.MeshStandardMaterial;
-    set(strands(m), textures?.get(map));
+    const sheen = Number(rig.partInfo.get(name)?.sheen ?? 1);
+    const u = strands(m);
+    set(u, textures?.get(map));
+    u.uSheen.value = sheen;
     if (m.alphaTest !== 0.5) {
       m.alphaTest = 0.5;
       m.needsUpdate = true;
     }
-    wisps(rig, mesh as THREE.SkinnedMesh, m, textures?.get(map));
+    wisps(rig, mesh as THREE.SkinnedMesh, m, textures?.get(map), sheen);
   }
 }

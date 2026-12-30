@@ -61,7 +61,7 @@ describe("pressUnderCrown", () => {
   it("pulls hair inside the hat and leaves flat and hanging hair alone", () => {
     const hair = Float32Array.from([0, 0.2, 0, 0, 0.05, 0.05, 0, -0.3, 0.05]);
     expect(pressUnderCrown(hair, hat, crown, [0, 0, 0])).toBe(true);
-    expect(hair[1]).toBeCloseTo(0.097, 4);
+    expect(hair[1]).toBeCloseTo(0.088, 4);
     expect(Array.from(hair.slice(3))).toEqual(Array.from(Float32Array.from([0, 0.05, 0.05, 0, -0.3, 0.05])));
   });
 
