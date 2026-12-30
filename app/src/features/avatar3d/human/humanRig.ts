@@ -34,7 +34,7 @@
  */
 import * as THREE from "three";
 
-import { drapeOverShoes, stiffen } from "./shoeFit";
+import { drapeOverShoes, stiffen, tuckIntoBoots } from "./shoeFit";
 import { BAG_SIZE, layHairOver, liftOverCloth, pressUnderCrown, type Crown, type FitGroup, type Layer } from "./accessoryFit";
 
 import type { GarmentRest } from "./garmentPhoto";
@@ -634,14 +634,14 @@ export class HumanRig {
     }
   }
 
-  /** Trousers fall over whatever shoes are worn. */
+  /** Trousers fall over whatever shoes are worn; leggings go inside boots. */
   private layHems(shown: readonly [string, SurfacePart][]): void {
     const at = (part: SurfacePart) => part.mesh.geometry.getAttribute("position").array as Float32Array;
     const shoes = shown.find(([name]) => this.partInfo.get(name)?.slot === "shoes")?.[1];
     if (!shoes) return;
     for (const [name, part] of shown) {
-      if (name !== "G_jeans" && name !== "G_trousers") continue;
-      if (!drapeOverShoes(at(part), at(shoes))) continue;
+      const fall = name === "G_leggings" ? tuckIntoBoots : name === "G_jeans" || name === "G_trousers" ? drapeOverShoes : null;
+      if (!fall?.(at(part), at(shoes))) continue;
       part.fitted = true;
       recomputeNormals(part.mesh.geometry, part.weld);
     }

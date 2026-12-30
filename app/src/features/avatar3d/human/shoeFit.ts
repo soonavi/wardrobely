@@ -57,6 +57,63 @@ const LEVELS = 26;
 /** How quickly cloth pushed out by a shoe comes back in above it. */
 const SLOPE = 0.45;
 
+/** One shoe seen from the middle of the leg in it: how far out it is, by height and direction. */
+type Reach = { side: number; floor: number; cx: number; cz: number; hem: number; at: Float32Array };
+
+function measure(side: number, cloth: Float32Array, shoes: Float32Array): Reach | null {
+  let floor = Infinity, hem = Infinity;
+  for (let i = 0; i < shoes.length; i += 3) if (shoes[i] * side > 0) floor = Math.min(floor, shoes[i + 1]);
+  for (let i = 0; i < cloth.length; i += 3) if (cloth[i] * side > 0) hem = Math.min(hem, cloth[i + 1]);
+  if (!Number.isFinite(floor) || !(hem < floor + STEP * LEVELS)) return null;
+  let cx = 0, cz = 0, n = 0;
+  for (let i = 0; i < cloth.length; i += 3) {
+    if (cloth[i] * side <= 0 || cloth[i + 1] > hem + 0.03) continue;
+    cx += cloth[i]; cz += cloth[i + 2]; n++;
+  }
+  const reach: Reach = { side, floor, cx: cx / n, cz: cz / n, hem, at: new Float32Array(ANGLES * LEVELS) };
+  for (let i = 0; i < shoes.length; i += 3) {
+    if (shoes[i] * side <= 0) continue;
+    const level = Math.floor((shoes[i + 1] - floor) / STEP);
+    if (level < 0 || level >= LEVELS) continue;
+    const r = Math.hypot(shoes[i] - reach.cx, shoes[i + 2] - reach.cz);
+    const a = Math.floor(direction(reach, shoes[i], shoes[i + 2]));
+    for (const b of [a - 1, a, a + 1]) {
+      const k = level * ANGLES + ((b + ANGLES) % ANGLES);
+      if (r > reach.at[k]) reach.at[k] = r;
+    }
+  }
+  return reach;
+}
+
+/** 0..ANGLES round the leg, from the toe. */
+function direction(reach: Reach, x: number, z: number): number {
+  return ((Math.atan2(x - reach.cx, z - reach.cz) / (2 * Math.PI) + 1) % 1) * ANGLES;
+}
+
+function read(reach: Reach, a: number, level: number): number {
+  const a0 = Math.floor(a), l0 = Math.min(Math.max(Math.floor(level), 0), LEVELS - 1), l1 = Math.min(l0 + 1, LEVELS - 1);
+  const fa = a - a0, fl = Math.min(Math.max(level - l0, 0), 1);
+  const row = (r: number) => reach.at[r * ANGLES + (a0 % ANGLES)] * (1 - fa) + reach.at[r * ANGLES + ((a0 + 1) % ANGLES)] * fa;
+  return row(l0) * (1 - fl) + row(l1) * fl;
+}
+
+/** Move every cloth vertex of one leg to the distance `want` gives for it. */
+function reseat(cloth: Float32Array, reach: Reach, want: (r: number, a: number, y: number) => number): boolean {
+  let moved = false;
+  for (let i = 0; i < cloth.length; i += 3) {
+    if (cloth[i] * reach.side <= 0) continue;
+    const dx = cloth[i] - reach.cx, dz = cloth[i + 2] - reach.cz;
+    const r = Math.hypot(dx, dz);
+    if (r < 1e-6) continue;
+    const to = want(r, direction(reach, cloth[i], cloth[i + 2]), cloth[i + 1]);
+    if (to === r) continue;
+    cloth[i] = reach.cx + (dx / r) * to;
+    cloth[i + 2] = reach.cz + (dz / r) * to;
+    moved = true;
+  }
+  return moved;
+}
+
 /**
  * Stand trouser legs just outside the shoes under them. Returns whether
  * anything moved. Cloth that clears the shoe already is left alone.
@@ -64,56 +121,49 @@ const SLOPE = 0.45;
 export function drapeOverShoes(cloth: Float32Array, shoes: Float32Array, gap = 0.004, most = 0.05): boolean {
   let moved = false;
   for (const side of [1, -1]) {
-    let floor = Infinity, hem = Infinity;
-    for (let i = 0; i < shoes.length; i += 3) if (shoes[i] * side > 0) floor = Math.min(floor, shoes[i + 1]);
-    for (let i = 0; i < cloth.length; i += 3) if (cloth[i] * side > 0) hem = Math.min(hem, cloth[i + 1]);
-    const top = floor + STEP * LEVELS;
-    if (!Number.isFinite(floor) || !(hem < top)) continue;
-    let cx = 0, cz = 0, n = 0;
-    for (let i = 0; i < cloth.length; i += 3) {
-      if (cloth[i] * side <= 0 || cloth[i + 1] > hem + 0.03) continue;
-      cx += cloth[i]; cz += cloth[i + 2]; n++;
-    }
-    cx /= n; cz /= n;
-
-    const reach = new Float32Array(ANGLES * LEVELS);
-    const angle = (x: number, z: number) => ((Math.atan2(x - cx, z - cz) / (2 * Math.PI) + 1) % 1) * ANGLES;
-    for (let i = 0; i < shoes.length; i += 3) {
-      if (shoes[i] * side <= 0) continue;
-      const level = Math.floor((shoes[i + 1] - floor) / STEP);
-      if (level < 0 || level >= LEVELS) continue;
-      const r = Math.hypot(shoes[i] - cx, shoes[i + 2] - cz);
-      const a = Math.floor(angle(shoes[i], shoes[i + 2]));
-      for (const b of [a - 1, a, a + 1]) {
-        const k = level * ANGLES + ((b + ANGLES) % ANGLES);
-        if (r > reach[k]) reach[k] = r;
-      }
-    }
+    const reach = measure(side, cloth, shoes);
+    if (!reach) continue;
     // Only the shoe from the hem up is in the way; the toe below it is not.
-    const first = Math.max(Math.floor((hem - floor) / STEP), 0);
+    const first = Math.max(Math.floor((reach.hem - reach.floor) / STEP), 0);
     for (let l = first + 1; l < LEVELS; l++) {
       for (let a = 0; a < ANGLES; a++) {
         const k = l * ANGLES + a;
-        reach[k] = Math.max(reach[k], reach[k - ANGLES] - STEP * SLOPE);
+        reach.at[k] = Math.max(reach.at[k], reach.at[k - ANGLES] - STEP * SLOPE);
       }
     }
-    const read = (a: number, l: number) => {
-      const a0 = Math.floor(a), l0 = Math.min(Math.max(Math.floor(l), 0), LEVELS - 1), l1 = Math.min(l0 + 1, LEVELS - 1);
-      const fa = a - a0, fl = Math.min(Math.max(l - l0, 0), 1);
-      const row = (r: number) => reach[r * ANGLES + (a0 % ANGLES)] * (1 - fa) + reach[r * ANGLES + ((a0 + 1) % ANGLES)] * fa;
-      return row(l0) * (1 - fl) + row(l1) * fl;
-    };
-    for (let i = 0; i < cloth.length; i += 3) {
-      if (cloth[i] * side <= 0 || cloth[i + 1] >= top) continue;
-      const dx = cloth[i] - cx, dz = cloth[i + 2] - cz;
-      const r = Math.hypot(dx, dz);
-      const need = read(angle(cloth[i], cloth[i + 2]), Math.max((cloth[i + 1] - floor) / STEP, first)) + gap - r;
-      if (need <= 0 || r < 1e-6) continue;
-      const push = Math.min(need, most) * (1 - smoothstep(top - 0.05, top, cloth[i + 1]));
-      cloth[i] += (dx / r) * push;
-      cloth[i + 2] += (dz / r) * push;
-      moved = true;
+    // Cloth spans from one high point to the next; it does not follow every lace.
+    for (let l = first; l < LEVELS; l++) {
+      for (let pass = 0; pass < 3; pass++) {
+        const row = reach.at.slice(l * ANGLES, (l + 1) * ANGLES);
+        for (let a = 0; a < ANGLES; a++) {
+          reach.at[l * ANGLES + a] = Math.max(row[a], (row[(a + ANGLES - 2) % ANGLES] + row[(a + 2) % ANGLES]) / 2);
+        }
+      }
     }
+    const top = reach.floor + STEP * LEVELS;
+    moved = reseat(cloth, reach, (r, a, y) => {
+      const need = read(reach, a, Math.max((y - reach.floor) / STEP, first)) + gap - r;
+      return need <= 0 || y >= top ? r : r + Math.min(need, most) * (1 - smoothstep(top - 0.05, top, y));
+    }) || moved;
+  }
+  return moved;
+}
+
+/** Draw close-fitting legs in to pass inside the top of a boot. Shoes below the ankle are left alone. */
+export function tuckIntoBoots(cloth: Float32Array, shoes: Float32Array, gap = 0.005): boolean {
+  let moved = false;
+  for (const side of [1, -1]) {
+    const reach = measure(side, cloth, shoes);
+    if (!reach) continue;
+    const top = new Float32Array(ANGLES);
+    for (let l = 0; l < LEVELS; l++) for (let a = 0; a < ANGLES; a++) if (reach.at[l * ANGLES + a] > 0) top[a] = l;
+    if (Math.min(...top) * STEP < 0.13) continue;
+    moved = reseat(cloth, reach, (r, a, y) => {
+      const rim = top[Math.floor(a) % ANGLES] - 1;
+      const level = (y - reach.floor) / STEP;
+      const most = read(reach, a, Math.min(level, rim)) - gap + Math.max(level - rim, 0) * STEP * 0.6;
+      return Math.min(r, Math.max(most, 0.01));
+    }) || moved;
   }
   return moved;
 }

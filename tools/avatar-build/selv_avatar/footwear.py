@@ -227,7 +227,7 @@ def outline(last: Last, ys, n=96):
 
 
 def cup_sole(shoe: Shoe, last: Last):
-    L, t = outline(last, np.linspace(0.0, 0.018, 5))
+    L, t = outline(last, np.linspace(0.0, 0.012, 4))
     d = np.gradient(L, axis=0)
     d[0] = d[-1] = L[1] - L[-2]
     out = geom.unit(np.stack([-d[:, 2], 0 * d[:, 0], d[:, 0]], axis=1))
@@ -236,7 +236,7 @@ def cup_sole(shoe: Shoe, last: Last):
     spring = 0.010 * _smooth((L[:, 2] - (last.z1 - 0.055)) / 0.075) + 0.003 * _smooth((last.z0 + 0.02 - L[:, 2]) / 0.03)
     toe = 0.004 * _smooth((L[:, 2] - (last.z1 - 0.05)) / 0.05)
     # offset from the outline and height, over the lip, down the wall and under
-    prof = [(-4, 13), (-0.2, 14.6), (1.4, 15), (2.6, 14.4), (3.1, 12.8), (3.3, 9), (3.3, 3), (3.2, -4), (2.9, -8.5), (2.0, -11.2), (-0.5, -12), (-8, -12), (-22, -12)]
+    prof = [(-4, 13), (-0.2, 14.6), (1.4, 15), (2.6, 14.4), (3.1, 12.8), (3.3, 9), (3.3, 3), (3.2, -3), (2.9, -6.5), (2.0, -9), (-0.5, -10), (-8, -10), (-22, -10)]
     P, s = [], [0.0]
     for k, (o, y) in enumerate(prof):
         lift = spring * (1 if y < 8 else 0.8) + (toe if y > 8 else 0)
@@ -368,6 +368,12 @@ def shaft(ctx, shoe: Shoe, last: Last):
 
 def build_shoe(ctx, name: str) -> dict:
     p = source(ctx, SHOES[name]["source"])
+    if name == "sneakers":
+        # a fuller toe box: the model's comes down to a wedge
+        n = geom.vertex_normals(p.V, geom.quads_to_tris(p.quads))
+        tip = float(p.V[:, 2].max())
+        full = _smooth((p.V[:, 2] - tip + 0.085) / 0.055) * _smooth((p.V[:, 1] - 0.004) / 0.014)
+        p.V = p.V + (n * [0.7, 1, 0.35] + [0, 0.35, 0]) * (7.5 * MM * full)[:, None]
     last = Last(p.V, geom.quads_to_tris(p.quads))
     shoe = Shoe()
     mid = p.V[p.quads].mean(axis=1)
@@ -473,9 +479,9 @@ class Paint:
         for z0, reach, depth, wob in lines:
             d = z - (z0 - 0.0045 * g ** 2 * 0.6 + 1.6 * np.sin(g * 0.11 + wob) + 0.8 * np.sin(g * 0.31 + 2 * wob))
             f = m * depth * _smooth((reach - np.abs(g)) / 14)
-            self.h -= f * _line(d, 0.9)
-            self.h += 0.5 * f * _line(d - 2.4, 1.6)
-            self.shade *= 1 - 0.22 * f * _line(d, 0.9)
+            self.h -= f * _line(d, 1.5)
+            self.h += 0.6 * f * _line(d - 3.2, 2.2)
+            self.shade *= 1 - 0.3 * f * _line(d, 1.2)
 
     def pack(self, normal=None):
         """Normals from the height; `normal` (x, y up) is added where given."""
@@ -568,8 +574,8 @@ def paint_sneakers(ctx, s) -> np.ndarray:
     a = p.a * 1000
     p.seam(a - 10.5, w, 0.7, 0.8)
     p.h += w * 0.35 * _line(a - 10.5, 0.5) * _smooth((np.sin(p.b * 1000 * 2 * np.pi / 5) + 0.4) / 0.4)
-    p.seam(a - 23.5, w, 0.4, 0.8)
-    low = w * _smooth((a - 29) / 6)
+    p.seam(a - 21.5, w, 0.4, 0.8)
+    low = w * _smooth((a - 27) / 6)
     p.shade *= 1 - 0.55 * low
     p.shade *= 1 - 0.35 * w * _smooth((5.5 - a) / 3)
     weave(p)
@@ -595,7 +601,7 @@ def paint_boots(ctx, s) -> np.ndarray:
     up = p.on("upper").astype(float)
     leg = p.on("shaft").astype(float)
     p.leather(ctx, up + leg, 0.09)
-    p.crease([(140, 46, 0.55, 0.4), (133, 40, 0.42, 2.0), (147, 38, 0.36, 4.0), (126, 30, 0.25, 1.1)], up)
+    p.crease([(140, 46, 0.34, 0.4), (133, 40, 0.26, 2.0), (147, 38, 0.24, 4.0), (126, 30, 0.18, 1.1)], up)
     p.shade *= 1 - 0.3 * up * _smooth((10 - y) / 6)
     # shaft: its lower edge, the elastic, the back strap
     around = p.a / p.a[leg > 0].max() * 2 * np.pi

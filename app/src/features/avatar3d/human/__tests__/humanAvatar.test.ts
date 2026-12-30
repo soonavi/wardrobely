@@ -283,6 +283,28 @@ describe("HumanRig on the real asset", () => {
     expect(rig.root.position.y).toBeGreaterThan(barefoot + 0.01);
   });
 
+  it.each(["G_sneakers", "G_boots", "G_flats"])("keeps %s flat on the floor in the pose people see", async (shoe) => {
+    const rig = await makeRig();
+    rig.setWorn([shoe]);
+    const shapes: Record<string, number>[] = [{}, { Heavy: 1.6 }, { Tall: 2 }, { Tall: -2 }];
+    for (const shape of shapes) {
+      rig.setShape(shape);
+      rig.setPose(STANCE_POSE);
+      rig.root.updateMatrixWorld(true);
+      const mesh = rig.parts.get(shoe) as THREE.SkinnedMesh;
+      mesh.skeleton.update();
+      const p = new THREE.Vector3();
+      const lowest = { l: Infinity, r: Infinity };
+      for (let i = 0; i < mesh.geometry.getAttribute("position").count; i++) {
+        mesh.getVertexPosition(i, p).applyMatrix4(mesh.matrixWorld);
+        const side = p.x > 0 ? "l" : "r";
+        lowest[side] = Math.min(lowest[side], p.y);
+      }
+      expect(Math.abs(lowest.l)).toBeLessThan(0.004);
+      expect(Math.abs(lowest.r)).toBeLessThan(0.004);
+    }
+  });
+
   it("keeps a correct bind pose when reshaped while parented under a rotation", async () => {
     // Regression: the try-on screen spins the avatar on a turntable. A reshape
     // mid-spin used to bake the turntable angle into the inverse bind
