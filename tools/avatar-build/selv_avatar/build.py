@@ -30,6 +30,7 @@ class Context:
     """Everything a part generator needs: the neutral body and its surfaces."""
 
     def __init__(self, mh: MHData, rig: Rig, basis: ShapeBasis, system: str):
+        self.textures: str | None = None  # where images are written, if this build writes them
         self.system = system  # MakeHuman system assets: skins, hair, brows, lashes, eyes
         self.mh, self.rig, self.basis = mh, rig, basis
         self.P0 = basis.base
@@ -269,6 +270,8 @@ def assemble(data_root: str, system: str, out_path: str, textures: str | None = 
     rig = build_rig(mh)
     basis = build_shape_basis(mh, lambda: Measurer(mh, rig.dominant, rig.names))
     ctx = Context(mh, rig, basis, system)
+
+    ctx.textures = textures
 
     glb = GLB()
     # skeleton

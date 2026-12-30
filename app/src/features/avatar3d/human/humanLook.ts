@@ -116,7 +116,8 @@ export function buildHumanLook(
     const covers = TEMPLATE_INFO[template].covers;
     // Over something else, outerwear hangs open so you can see the something.
     const open = covers === "outer" && garments.some((g) => g.slot === "top");
-    if (covers === "torso" || covers === "outer" || covers === "full") torsoCovered = true;
+    // A jacket shows what is under it at the neck, so it does not count.
+    if (covers === "torso" || covers === "full") torsoCovered = true;
     if (covers === "legs") legsCovered = true;
     const part = templatePartName(template);
     if (garments.some((g) => g.part === part)) return;

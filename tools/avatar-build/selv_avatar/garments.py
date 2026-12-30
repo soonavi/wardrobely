@@ -16,7 +16,7 @@ from __future__ import annotations
 import numpy as np
 from scipy.spatial import cKDTree
 
-from . import geom
+from . import geom, tops
 from .cloth import Cloth, clip, hang, merge, planar_uv, push_out, smooth, subdivide
 from .parts import Material, Part
 
@@ -232,33 +232,6 @@ def shoe_sole(c: Cloth, thickness: float, rim: float = 0.004) -> np.ndarray:
 # --------------------------------------------------------------------------
 # templates
 # --------------------------------------------------------------------------
-def _tops(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
-    H = suit.H
-    out = {}
-
-    def make(name, hem, sleeve, neck, ease, loose, label, arm_ease=1.0, layer=2, start=None, taper=0.05):
-        c = finish(suit, cut_top(suit, hem, sleeve, neck), ease, arm_ease=arm_ease, relax=3 + int(round(14 * loose)))
-        if loose > 0:
-            drape_torso(suit, c, loose, start_y=start, taper=taper)
-            smooth(c, iterations=6, lam=0.45)
-            push_out(c, suit.body, ease * 0.9)
-        out[name] = (c, {"slot": "top", "label": label, "layer": layer,
-                         "cut": {"hem": hem, "sleeve": sleeve, "neck": neck}})
-
-    make("tank", suit.y_hip + 0.03, None, "scoop", 0.011, 0.25, "Tank top")
-    make("tee", suit.y_hip + 0.01, 0.58, "crew", 0.013, 0.6, "T-shirt", arm_ease=1.5)
-    make("crop", suit.y_waist + 0.035, 0.52, "crew", 0.012, 0.35, "Crop top", arm_ease=1.4)
-    make("longsleeve", suit.y_hip + 0.01, 1.93, "crew", 0.012, 0.45, "Long-sleeve top", arm_ease=1.2)
-    make("shirt", suit.y_hip - 0.02, 1.95, "high", 0.015, 0.8, "Shirt", arm_ease=1.3)
-    make("sweater", suit.y_hip - 0.01, 1.96, "crew", 0.02, 0.95, "Sweater", arm_ease=1.25, taper=0.02)
-    make("hoodie", suit.y_hip - 0.035, 1.97, "wide", 0.026, 1.0, "Hoodie", arm_ease=1.3, layer=3, taper=0.0)
-    make("jacket", suit.y_hip - 0.02, 1.97, "wide", 0.03, 1.0, "Jacket", arm_ease=1.2, layer=4, taper=0.0)
-    for name in ("hoodie", "jacket"):
-        out[name][1]["slot"] = "outer" if name == "jacket" else "top"
-    del H
-    return out
-
-
 def _bottoms(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     out = {}
     waist = suit.y_waist - 0.03
@@ -289,7 +262,7 @@ def _bottoms(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     return out
 
 
-def _dresses_and_coats(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
+def _dresses(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     out = {}
     skirt_top = float(suit.skirt.V[:, 1].max())
 
@@ -311,7 +284,6 @@ def _dresses_and_coats(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     skirted("dress_mini", suit.y_crotch - 0.12, None, "scoop", 0.010, 0.35, "Mini dress", "dress", 2)
     skirted("dress_midi", suit.y_knee - 0.10, 0.5, "scoop", 0.010, 0.35, "Midi dress", "dress", 2)
     skirted("dress_maxi", suit.y_ankle + 0.06, None, "scoop", 0.010, 0.35, "Maxi dress", "dress", 2)
-    skirted("coat", suit.y_knee + 0.05, 1.97, "wide", 0.032, 1.0, "Coat", "outer", 4, relax=16)
     return out
 
 
@@ -330,11 +302,10 @@ def _shoes(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
 def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     """The always-on base layer. The body underneath is anatomically shaped;
     this is what makes the avatar presentable with nothing else equipped."""
-    top = cut_top(suit, suit.y_underbust - 0.045, None, "scoop")
-    top = finish(suit, top, 0.004, min_gap=0.003)
+    top = tops.base_top(suit, suit.y_underbust - 0.045)
     bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, min_gap=0.003)
     return {
-        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "cut": {"sleeve": None, "neck": "scoop", "hem": suit.y_underbust - 0.045}}),
+        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "skin": True}),
         "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}}),
     }
 
@@ -488,31 +459,35 @@ def _true(suit: Suit, c: Cloth, cut: dict) -> None:
 def garment_parts(ctx) -> list[Part]:
     suit = Suit(ctx)
     table: dict[str, tuple[Cloth, dict]] = {}
-    for group in (_base, _tops, _bottoms, _dresses_and_coats, _shoes):
+    for group in (_base, tops.build, _bottoms, _dresses, _shoes):
         table.update(group(suit))
     _layer(suit, table)
     parts = []
     for name, (c, meta) in table.items():
-        c = c.compact()
+        shell = meta.pop("shell", None)
+        c = c if shell else c.compact()
         cut = meta.pop("cut", None)
         seam = meta.pop("seam", None)
         if cut:
             _true(suit, c, cut)
-        if meta["slot"] in ("top", "dress"):
+        if meta["slot"] in ("top", "dress") and not shell:
             # truing the edges lifts them off the shoulder again
             w = settle(suit, c, 0.006)
             push_out(c, suit.body, 0.006 * w)
         is_base = meta["slot"] == "base"
         tint = c.attrs.get("tint")
+        skin = meta.pop("skin", False)
+        mesh = tops.finish_part(suit, name, c, shell, meta) if shell else {
+            "positions": c.V, "tris": c.T, "uvs": planar_uv(c),
+            "colors": None if tint is None else np.repeat(tint[:, None], 3, axis=1)}
         parts.append(Part(
-            name=f"G_{name}", positions=c.V, tris=c.T, uvs=planar_uv(c),
-            colors=None if tint is None else np.repeat(tint[:, None], 3, axis=1),
+            name=f"G_{name}", **mesh,
             material=Material("BaseLayer" if is_base else "Cloth",
                               color=(0.80, 0.78, 0.75, 1) if is_base else (0.55, 0.57, 0.62, 1),
                               roughness=0.85, double_sided=True, role="base" if is_base else "cloth"),
-            kind="base" if is_base else "garment", bind_surface="drape" if meta.get("skirt") else "tights", visible=is_base,
+            kind="base" if is_base else "garment", bind_surface="body" if skin else "drape" if meta.get("skirt") else "tights", visible=is_base,
             # World-axis offsets: cloth that hangs centimetres off the body must
             # not swing every time the triangle under it tilts.
-            meta={"id": name, **meta, "offset": "world", "hides": _hidden_verts(suit, c, meta.get("skirt", False), seam)},
+            meta={"id": name, **meta, **({} if skin else {"offset": "world"}), "hides": _hidden_verts(suit, c, meta.get("skirt", False), seam)},
         ))
     return parts

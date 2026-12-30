@@ -49,7 +49,8 @@ class Proxy:
                 break
         A = np.asarray(verts)
         ids = A[:, :3].astype(int)
-        self.V = (ctx.P0[ids] * A[:, 3:6, None]).sum(axis=1) + A[:, 6:9] * [scales[0], scales[1], scales[2]]
+        self.on = (ctx.P0[ids] * A[:, 3:6, None]).sum(axis=1)  # where on the body each vertex hangs from
+        self.V = self.on + A[:, 6:9] * [scales[0], scales[1], scales[2]]
 
         uvs, fv, ft = [], [], []
         for line in open(os.path.join(folder, name + ".obj")):

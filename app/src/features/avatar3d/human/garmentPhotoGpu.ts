@@ -10,6 +10,7 @@ import * as THREE from "three";
 
 import { analyzePhoto, fitPhotoToMesh, openFrontDistance, type PhotoAnalysis, type PhotoPlan } from "./garmentPhoto";
 import { patchMaterial } from "./garmentDetail";
+import { openSwing, parseFronts } from "./garmentOpen";
 import type { HumanRig } from "./humanRig";
 
 const SIZE = 96;
@@ -106,10 +107,10 @@ function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
   patchMaterial(material, KEY, () => uniforms, (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
-        attribute vec2 aPhotoUv; attribute vec2 aSleeveUv; attribute vec3 aPhotoMix; attribute float aOpen; varying float vOpen;
+        attribute vec2 aPhotoUv; attribute vec2 aSleeveUv; attribute vec3 aPhotoMix; attribute float aOpen; attribute vec3 aSwing; uniform float uOpen; varying float vOpen;
         varying vec2 vPhotoUv; varying vec2 vSleeveUv; varying vec3 vPhotoMix;`)
       .replace("#include <begin_vertex>", `#include <begin_vertex>
-        vPhotoUv = aPhotoUv; vSleeveUv = aSleeveUv; vPhotoMix = aPhotoMix; vOpen = aOpen;`);
+        vPhotoUv = aPhotoUv; vSleeveUv = aSleeveUv; vPhotoMix = aPhotoMix; vOpen = aOpen; transformed += aSwing * uOpen;`);
     shader.fragmentShader = shader.fragmentShader
       .replace("#include <common>", `#include <common>
         uniform sampler2D uPhoto; uniform vec3 uSleeve; uniform vec4 uPatch; uniform float uAllOver; uniform float uOn; uniform float uOpen; varying float vOpen;
@@ -146,7 +147,13 @@ export function setGarmentOpen(rig: HumanRig, part: string, open: boolean): void
   const material = mesh.material as THREE.MeshStandardMaterial;
   if (!open && !material.userData.photo) return;
   const rest = open && !mesh.geometry.getAttribute("aOpen") ? rig.garmentRest(part) : null;
-  if (rest) mesh.geometry.setAttribute("aOpen", new THREE.BufferAttribute(openFrontDistance(rest), 1));
+  if (rest) {
+    // Two fronts swing apart; a garment cut in one piece has its middle left out.
+    const fronts = parseFronts(rig.partInfo.get(part)?.fronts);
+    const cut = fronts ? new Float32Array(rest.positions.length / 3).fill(1) : openFrontDistance(rest);
+    mesh.geometry.setAttribute("aOpen", new THREE.BufferAttribute(cut, 1));
+    if (fronts) mesh.geometry.setAttribute("aSwing", new THREE.BufferAttribute(openSwing(rest, fronts), 3));
+  }
   photoUniforms(material).uOpen.value = open && mesh.geometry.getAttribute("aOpen") ? 1 : 0;
 }
 
