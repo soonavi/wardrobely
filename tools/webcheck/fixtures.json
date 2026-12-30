@@ -603,6 +603,12 @@
         "shot": "03-jaw-and-chin"
       },
       {
+        "slide": "Age",
+        "to": 0.98,
+        "wait": 2000,
+        "shot": "03b-aged"
+      },
+      {
         "tap": "Nose",
         "wait": 1200
       },
