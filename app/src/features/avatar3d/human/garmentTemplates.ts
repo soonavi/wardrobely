@@ -88,6 +88,29 @@ export function templatePartName(id: GarmentTemplateId): string {
   return `G_${id}`;
 }
 
+/**
+ * One template, more than one cut: a blazer is stored, filtered and layered as
+ * a jacket but is not a field jacket to look at. First match wins; a name that
+ * says nothing gets the template's own mesh.
+ */
+const CUTS: Partial<Record<GarmentTemplateId, [RegExp, string][]>> = {
+  jacket: [
+    [/\b(blazer|suit|tuxedo|tux|sports? ?coat|dinner jacket|tailored)\b/, "G_blazer"],
+    [/\b(bomber|cardigan|leather|biker|moto|varsity|track|fleece|windbreaker|harrington|gilet|puffer|down|knit|quilted)\b/, "G_bomber"],
+  ],
+  flats: [
+    [/\b(sandals?|slides?|flip[- ]?flops?|gladiators?|strappy)\b/, "G_sandals"],
+    [/\b(loafers?|oxfords?|derby|derbies|brogues?|moccasins?|monk|clogs?|espadrilles?|(boat|deck|dress) shoes?)\b/, "G_flats"],
+    [/\b(ballet|ballerinas?|flats?|pumps?|heels?|stilettos?|slingbacks?|mary[- ]?janes?|slippers?|mules?|wedges?)\b/, "G_pumps"],
+  ],
+};
+
+/** The mesh for a garment: its template's, or the cut its name asks for. */
+export function garmentPart(id: GarmentTemplateId, name?: string | null): string {
+  const text = (name ?? "").toLowerCase();
+  return CUTS[id]?.find(([pattern]) => pattern.test(text))?.[1] ?? templatePartName(id);
+}
+
 type Rule = [RegExp, GarmentTemplateId];
 
 const LENGTH: { mini: RegExp; maxi: RegExp } = {

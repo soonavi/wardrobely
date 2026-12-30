@@ -109,7 +109,9 @@ def accessory_parts(ctx) -> list[Part]:
     # -- earrings: a small stud under each lobe ---------------------------
     V, T, base = [], [], 0
     for sgn in (1.0, -1.0):
-        ear = hv[hv[:, 0] * sgn > 0.068]
+        # The shoulders are part of this surface too, and lower: look only at the ear.
+        eye_y = eyes["l"][0][1]
+        ear = hv[(hv[:, 0] * sgn > 0.068) & (hv[:, 1] < eye_y + 0.02) & (hv[:, 1] > eye_y - 0.075)]
         lobe = ear[np.argmin(ear[:, 1])]
         c = lobe + np.array([sgn * 0.0065, -0.0055, 0.002])
         n_th, n_ph = 14, 9

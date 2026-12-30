@@ -58,7 +58,7 @@ export const STANCE_POSE: Pose = {
   foot_r: [0, 0, -0.075],
 };
 
-const BULKY = new Set(["G_jacket", "G_coat", "G_hoodie", "G_sweater"]);
+const BULKY = new Set(["G_jacket", "G_blazer", "G_bomber", "G_coat", "G_hoodie", "G_sweater"]);
 
 /**
  * The stance for this body and outfit. Arms hang further out around a wider
@@ -67,7 +67,10 @@ const BULKY = new Set(["G_jacket", "G_coat", "G_hoodie", "G_sweater"]);
  */
 export function stanceFor(worn: readonly string[], weights: Readonly<Record<string, number>> = {}): Pose {
   const heavy = Math.max(weights.Heavy ?? 0, 0);
-  const shoulder = Math.max(0.5 - 0.13 * heavy - (worn.some((w) => BULKY.has(w)) ? 0.06 : 0), 0.08);
+  const wide = Math.max(weights.HipWide ?? 0, 0);
+  // Cloth that swings out from the hip is where a hanging hand would be.
+  const skirt = worn.some((w) => /^G_(skirt|dress)_/.test(w)) ? 0.11 + 0.06 * wide : 0;
+  const shoulder = Math.max(0.5 - 0.13 * heavy - Math.max(worn.some((w) => BULKY.has(w)) ? 0.06 : 0, skirt), 0.08);
   const pose: Pose = { ...STANCE_POSE, ...arms(shoulder, 0.1) };
   if (!worn.includes("G_tote") && !worn.includes("G_crossbody")) return pose;
   const { upperarm_l, lowerarm_l, hand_l } = arms(Math.min(shoulder, 0.27), 0.16);

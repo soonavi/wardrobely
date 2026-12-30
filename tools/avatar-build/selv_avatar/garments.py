@@ -209,10 +209,10 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     """The always-on base layer. The body underneath is anatomically shaped;
     this is what makes the avatar presentable with nothing else equipped."""
     top = tops.base_top(suit, suit.y_underbust - 0.045)
-    bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, levels=2, min_gap=0.003).compact()
+    bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, levels=1, min_gap=0.003, relax=6).compact()
     return {
-        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "vest": True, "relax": [top.chest, 24]}),
-        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}, "relax": [len(bottom.V), 24]}),
+        "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "vest": True, "relax": [top.chest, 8]}),
+        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}, "relax": [len(bottom.V), 8]}),
     }
 
 
@@ -254,7 +254,13 @@ def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] |
         near |= low & (far < 0.2) & (np.einsum("ij,ij->i", P[cand] - q, n) < 0) & (np.abs(P[cand][:, 0]) < 0.25)
         # and you can see a little way up inside the hem
         near &= y > float(c.V[:, 1].min()) + 0.09
-    rim = c.V[c.boundary_verts()]
+    rim = c.boundary_verts()
+    if lapels:
+        # Buttons and the strip behind the vent are pieces of their own, and
+        # that strip closes the vent: neither is an opening.
+        rim = rim[c.attrs.get("plain", np.zeros(len(c.V)))[rim] <= 0]
+        rim = rim[~((np.abs(c.V[rim, 0]) < 0.035) & (c.V[rim, 2] < suit.torso_z) & (c.V[rim, 1] < suit.y_hip + 0.05) & (c.V[rim, 1] > c.V[:, 1].min() + 0.03))]
+    rim = c.V[rim]
     if seam:
         # where the bodice overlaps the skirt is an edge of the mesh, not of the garment
         rim = rim[(rim[:, 1] < seam[0]) | (rim[:, 1] > seam[1]) | (np.abs(rim[:, 0]) > 0.3)]
@@ -264,6 +270,15 @@ def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] |
         # a loose top stands well off the small of the back, where a heavy
         # body's folds would come through it
         near |= (far < 0.05) & (edge.query(P[cand])[0] > 0.09)
+    if lapels:
+        # a coat's back stands off the seat and the small of the back, where
+        # whatever is worn under it comes through on some bodies
+        near |= (far < 0.12) & (edge.query(P[cand])[0] > 0.05) & (P[cand][:, 1] > float(c.V[:, 1].min()) + 0.07)
+    if skirt and not lapels:
+        # The waist rides up and down against the skin as the body changes: what
+        # a short top leaves bare must be there on all of them.
+        skin = np.isin(body_ids[cand], suit.body.tris)
+        far_from_edge &= ~skin | (P[cand][:, 1] < float(c.V[:, 1].max()) - 0.075)
     ids = np.sort(body_ids[cand][near & far_from_edge])
     runs: list[list[int]] = []
     for i in ids:

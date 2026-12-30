@@ -207,6 +207,17 @@ def even(suit, c: Cloth, order: int = 4, kinds=("neck", "hem"), reach: float = 0
                 w.V = w.V + step
 
 
+def without_scraps(c: Cloth, least: float = 0.12) -> Cloth:
+    """Without the slivers that a cut left hanging in the air."""
+    ids = Welded(c).ids
+    e = ids[np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]]])]
+    n = ids.max() + 1
+    _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
+    of = lab[ids]
+    small = np.array([np.ptp(c.V[of == i], axis=0).max() < least for i in range(of.max() + 1)])
+    return Cloth(c.V, c.T[~small[of[c.T[:, 0]]]], c.attrs).compact()
+
+
 def biggest(c: Cloth) -> Cloth:
     """Without any slivers a cut left behind."""
     ids = Welded(c).ids
@@ -335,6 +346,20 @@ def ease(suit, c: Cloth, out: float, loose: float = 0.0, relax: int = 0, taper: 
         moved = Cloth(s.V.copy(), s.T)
         smooth(moved, iterations=4, lam=0.45)
         s.V += (moved.V - s.V) * ramp(np.linalg.norm(s.V - before, axis=1), 0, 0.002)[:, None]
+
+
+def slim_sleeves(suit, c: Cloth, by: float) -> None:
+    """Draw the sleeve in round the forearm, most at the cuff, where models leave a tube."""
+    with Welded(c) as w:
+        t = suit.t_arm(w.V)
+        for s, sign in (("l", 1.0), ("r", -1.0)):
+            m = (w.V[:, 0] * sign > 0) & (w.attrs["arm"] > 0.5)
+            a, b, e = suit.shoulder[s], suit.elbow[s], suit.wrist[s]
+            low = t[m] > 1
+            o, d = np.where(low[:, None], b, a), np.where(low[:, None], geom.unit(e - b), geom.unit(b - a))
+            at = o + d * np.einsum("ij,ij->i", w.V[m] - o, d)[:, None]
+            w.V[m] = at + (w.V[m] - at) * (1 - by * (0.45 * ramp(t[m], 0.15, 0.6) + 0.55 * ramp(t[m], 1.1, 1.9)))[:, None]
+        push_out(w, suit.body, 0.006)
 
 
 def cut_sleeves(suit, c: Cloth) -> Cloth:
@@ -837,7 +862,8 @@ class Tops:
     def jacket(self):
         s = self.suit
         c = self.jacket05.cloth.copy()
-        ease(s, c, 0.007, 0.3, taper=0.0, collar=True)
+        ease(s, c, 0.006, 0.3, taper=0.0, collar=True)
+        slim_sleeves(s, c, 0.16)
         # the lower pockets and their flaps stop short of the front: lap them over the gap
         e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]]])
         _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(len(c.V),) * 2), directed=False)
@@ -865,7 +891,7 @@ class Tops:
                 k.stitch(far, 0.022, k.P[:, 0] + k.P[:, 2])
         return c, paint
 
-    def coat(self):
+    def _suit_jacket(self):
         s = self.suit
         c = self.suit01.cloth.copy()
         small = np.zeros(len(c.V), dtype=bool)
@@ -876,24 +902,82 @@ class Tops:
             small[lab == i] = np.ptp(c.V[lab == i], axis=0).max() < 0.03
         T = c.T
         c.T = T[~small[T[:, 0]]]
-        c = close_holes(c.compact(), 0.14)
-        ease(s, c, 0.016, 0.7, taper=-0.08, settle=0.5, collar=True)
+        return close_holes(c.compact(), 0.14)
+
+    def blazer(self):
+        """The suit jacket as it was cut: lapels, two buttons, welt pockets."""
+        s = self.suit
+        c = self._suit_jacket()
+        ease(s, c, 0.007, 0.25, taper=0.02, settle=0.8, collar=True)
+        slim_sleeves(s, c, 0.10)
+        lengthen(c, s.y_waist - 0.06, s.y_crotch - 0.015)
+        hem = np.concatenate([p for p in loops(c)])[:, 1]
+        c = clip(c, c.V[:, 1] - (float(hem[hem < hem.min() + 0.08].max()) + 0.004))
+        self._vent(c)
+        c = self._front_line(c, s.y_underbust - 0.01)
+        c = self._lap(c)
+        c.attrs["plain"] = np.zeros(len(c.V))
+        made = [c, self._backing(c)]
+        P, N = front_points(c, [s.y_waist + 0.02, s.y_waist - 0.085], x=0.004)
+        for p, m in zip(P, N):
+            made.append(fixed(s, button(p + m * 0.0016, m, r=0.0095), True, hangs_from(c, p)))
+        c = merge(made)
+
+        def paint(k):
+            k.creases(self.tee06, 0.35, 1 - ramp(k.arm, 0.35, 0.65))
+            k.creases(self.worn01, 0.45, ramp(k.arm, 0.35, 0.65))
+            k.seam(k.inset, 0.0010, 0.0026)
+            x, y = np.abs(k.P[:, 0]), k.P[:, 1] - (s.y_hip + 0.075)
+            body = k.front & (k.arm < 0.5)
+            k.patch(np.where(body, np.minimum(0.068 - np.abs(x - 0.118), 0.022 - np.abs(y + (x - 0.12) * 0.10)), -1), 0.0016)
+            bx, by = k.P[:, 0] - 0.098, k.P[:, 1] - (s.y_chest - 0.045)
+            k.patch(np.where(body, np.minimum(0.045 - np.abs(bx), 0.011 - np.abs(by - bx * 0.12)), -1), 0.0012)
+        return c, paint
+
+    def bomber(self):
+        """A plain zipped jacket: ribbed collar, cuffs and waistband, no pockets on show."""
+        s = self.suit
+        c = self.knit(0.013, 0.55, 0.05, taper=0.02, relax=6)
+        c = clip(c, np.where(c.V[:, 2] > s.torso_z, np.abs(c.V[:, 0]) - 0.0015, 1.0))
+        slim_sleeves(s, c, 0.05)
+        c.attrs["plain"] = np.zeros(len(c.V))
+        # the front is one pattern piece with the shoulders: say outright which side is which
+        c.attrs["side"] = np.where((c.V[:, 2] > s.torso_z) & (c.attrs["arm"] < 0.5), np.sign(c.V[:, 0]), 0.0)
+        made = [c]
+        ys = np.linspace(float(c.V[:, 1].min()) + 0.012, s.y_chest + 0.09, 44)
+        P, N = front_points(c, ys, x=0.004)
+        for sign in (1.0, -1.0):
+            path = np.stack([np.full(len(P), 0.0022 * sign), P[:, 1], P[:, 2] + 0.0022], axis=1)
+            zip_ = fixed(s, tube(path, 0.0026), True)
+            zip_.attrs["side"] = np.full(len(zip_.V), sign)
+            made.append(zip_)
+        c = merge(made)
+
+        def paint(k):
+            self.folds(k, 0.8)
+            k.seam(k.inset, 0.0012, 0.003)
+            k.ribs(1 - ramp(k.hem, 0.054, 0.056), k.round_torso(), 0.006, 0.0014)
+            k.ribs(1 - ramp(k.cuff, 0.054, 0.056), k.round_arm(), 0.006, 0.0014)
+            k.ribs(1 - ramp(k.neck, 0.030, 0.032), k.round_neck(), 0.006, 0.0012)
+            tape = np.where(k.front & (k.arm < 0.5), np.abs(np.abs(k.P[:, 0]) - 0.017), 1)
+            k.stitch(np.where(tape < 1, tape + 1, 9), 1.0, k.P[:, 1])
+        return c, paint
+
+    def coat(self):
+        s = self.suit
+        c = self._suit_jacket()
+        ease(s, c, 0.012, 0.7, taper=-0.08, settle=0.8, collar=True)
+        slim_sleeves(s, c, 0.15)
         lengthen(c, s.y_waist - 0.06, s.y_knee + 0.05)
         hem = np.concatenate([p for p in loops(c)])[:, 1]
         level = float(hem[hem < hem.min() + 0.08].max()) + 0.004
         print(f"  coat hem {hem.min():.3f} cut at {level:.3f}")
         c = clip(c, c.V[:, 1] - level)
         self._vent(c)
-        for _ in range(2):
-            self._straighten(c, s.y_chest + 0.02)
-        # the left front laps over the right one, clear of it
-        lap = 1 - ramp(np.abs(c.V[:, 0]), 0.045, 0.10)
-        lap *= 1 - ramp(c.V[:, 1], s.y_chest - 0.02, s.y_chest + 0.08)
-        c.V[:, 2] += np.where(fronts(s, c) > 0, 0.007, np.where(fronts(s, c) < 0, -0.005, 0)) * lap
-        with Welded(c) as w:
-            smooth(w, iterations=2, lam=0.4)
+        c = self._front_line(c, s.y_chest + 0.035)
+        c = self._lap(c)
         c.attrs["plain"] = np.zeros(len(c.V))
-        made = [c]
+        made = [c, self._backing(c)]
         P, N = front_points(c, [s.y_waist + 0.025, s.y_waist - 0.085, s.y_waist - 0.195], x=0.012)
         for p, m in zip(P, N):
             b = fixed(s, button(p + m * 0.001, m, r=0.0115), True, hangs_from(made[0], p))
@@ -914,6 +998,74 @@ class Tops:
             back = np.where((k.N[:, 2] < -0.2) & (k.P[:, 1] < s.y_hip), np.abs(k.P[:, 0]), 1)
             k.seam(back, 0.003, 0.004)
         return c, paint
+
+    def _lap(self, c: Cloth) -> Cloth:
+        """The left front laps over the right one, clear of it."""
+        s = self.suit
+        lap = 1 - ramp(np.abs(c.V[:, 0]), 0.045, 0.10)
+        lap *= 1 - ramp(c.V[:, 1], s.y_chest - 0.02, s.y_chest + 0.08)
+        side = fronts(s, c)
+        c.V[:, 2] += np.where(side > 0, 0.007, np.where(side < 0, -0.005, 0)) * lap
+        with Welded(c) as w:
+            smooth(w, iterations=2, lam=0.4)
+        # a placket is interfaced: flat, whatever the cloth beside it does
+        flat = c.copy()
+        with Welded(flat) as w:
+            smooth(w, iterations=14, lam=0.5)
+        band = (1 - ramp(np.abs(c.V[:, 0]), 0.03, 0.075)) * (1 - ramp(c.V[:, 1], s.y_chest, s.y_chest + 0.06)) * (side != 0)
+        c.V[:, 2] += (flat.V[:, 2] - c.V[:, 2]) * band
+        return c
+
+    def _front_line(self, c: Cloth, top: float, over: float = 0.016) -> Cloth:
+        """Cut each front along one clean line below `top`, `over` past the
+        middle, instead of where the model's own edge wanders."""
+        for _ in range(3):
+            self._straighten(c, top + 0.04)
+        side = fronts(self.suit, c)
+        x = c.V[:, 0] * side
+        y = c.V[:, 1]
+        levels = np.arange(float(y.min()), top + 0.13, 0.01)
+        line = {}
+        for sign in (1.0, -1.0):
+            m = side == sign
+            inner = np.array([x[m & (np.abs(y - l) < 0.012)].min(initial=np.inf) for l in levels])
+            ok = np.isfinite(inner)
+            inner = np.interp(levels, levels[ok], inner[ok])
+            line[sign] = ndi.gaussian_filter1d(ndi.maximum_filter1d(inner, 5, mode="nearest"), 5, mode="nearest") + 0.0015
+            # bring that line to its place, the cloth behind following
+            here = np.interp(y[m], levels, line[sign])
+            move = (-over - here) * (1 - ramp(x[m] - here, 0.0, 0.11)) * (1 - ramp(y[m], top - 0.05, top + 0.05))
+            c.V[m, 0] += sign * move
+            # and let it hang plumb: not in and out over the chest and hip
+            z = np.array([c.V[m & (np.abs(y - l) < 0.012) & (x < i + 0.012), 2].mean() if (m & (np.abs(y - l) < 0.012) & (x < i + 0.012)).any() else np.nan
+                          for l, i in zip(levels, line[sign])])
+            good = np.isfinite(z)
+            z = np.interp(levels, levels[good], z[good])
+            soft = ndi.gaussian_filter1d(ndi.maximum_filter1d(z, 7, mode="nearest"), 8, mode="nearest")
+            c.V[m, 2] += np.interp(y[m], levels, soft - z) * (1 - ramp(x[m] - here, 0.01, 0.07)) * (1 - ramp(y[m], top, top + 0.08))
+            print(f"  front edge {sign:+.0f}: {line[sign].min():+.3f} to {line[sign].max():+.3f}")
+        f = np.ones(len(x))
+        for sign in (1.0, -1.0):
+            m = side == sign
+            f[m] = x[m] - np.interp(y[m], levels, line[sign]) + 0.05 * ramp(y[m], top, top + 0.05)
+        c = without_scraps(clip(c, f))
+        rim = c.V[c.boundary_verts()][:, 1]
+        return clip(c, c.V[:, 1] - (np.percentile(rim[rim < rim.min() + 0.035], 90) + 0.001))
+
+    def _backing(self, c: Cloth) -> Cloth:
+        """A strip behind the back vent, so that parting it shows cloth."""
+        s = self.suit
+        back = c.V[c.V[:, 2] < s.torso_z - 0.03]
+        lo, hi = float(c.V[:, 1].min()) + 0.006, s.y_hip + 0.03
+        X, Y = np.meshgrid(np.linspace(-0.055, 0.055, 9), np.linspace(hi, lo, 16))
+        near = cKDTree(back[:, :2])
+        d, i = near.query(np.stack([X.ravel(), Y.ravel()], axis=1), k=6)
+        Z = back[i, 2].max(axis=1).reshape(X.shape)
+        Z = ndi.gaussian_filter(Z, 1.2, mode="nearest") + 0.006
+        V = np.stack([X, Y, Z], axis=2).reshape(-1, 3)
+        a = np.arange(16 * 9).reshape(16, 9)
+        p, q, r, t = a[:-1, :-1].ravel(), a[:-1, 1:].ravel(), a[1:, :-1].ravel(), a[1:, 1:].ravel()
+        return fixed(s, Cloth(V, np.concatenate([np.stack([p, q, r], 1), np.stack([q, t, r], 1)])), False)
 
     def _vent(self, c: Cloth) -> None:
         """Bring the two sides of the back vent together."""
@@ -975,6 +1127,8 @@ class Tops:
 def fronts(suit, c: Cloth) -> np.ndarray:
     """+1 on the wearer's left front, -1 on the right one, 0 elsewhere: by which
     pattern piece it is, since the two overlap."""
+    if "side" in c.attrs:
+        return np.sign(np.round(c.attrs["side"]))
     n = len(c.V)
     e = np.concatenate([c.T[:, [0, 1]], c.T[:, [1, 2]]])
     _, lab = connected_components(coo_matrix((np.ones(len(e)), (e[:, 0], e[:, 1])), shape=(n, n)), directed=False)
@@ -984,6 +1138,11 @@ def fronts(suit, c: Cloth) -> np.ndarray:
         p = c.V[lab == i]
         q = raw[lab == i]
         plain = np.ptp(q, axis=0).max() < 0.03 or c.attrs.get("plain", np.zeros(n))[lab == i].max() > 0
+        if plain and p[:, 2].max() < suit.torso_z:      # the strip behind the vent
+            continue
+        if plain and np.ptp(p[:, 1]) > 0.2:             # half a zip
+            out[lab == i] = np.sign(p[:, 0].mean())
+            continue
         m = q.mean(axis=0)
         if plain:                         # a button goes with the front that laps over
             out[lab == i] = 1.0
@@ -999,12 +1158,14 @@ SPECS = {
     "crop": ("top", "Crop top", 2, 1024, 0.0018),
     "longsleeve": ("top", "Long-sleeve top", 2, 1024, 0.0018),
     "shirt": ("top", "Shirt", 2, 1024, 0.0014),
-    "sweater": ("top", "Sweater", 2, 2048, 0.0050),
+    "sweater": ("top", "Sweater", 2, 1024, 0.0050),
     "hoodie": ("top", "Hoodie", 3, 1024, 0.0050),
     "jacket": ("outer", "Jacket", 4, 1024, 0.0035),
     "coat": ("outer", "Coat", 4, 1024, 0.0045),
+    "blazer": ("outer", "Blazer", 4, 1024, 0.0026),
+    "bomber": ("outer", "Zip jacket", 4, 1024, 0.0040),
 }
-TRIM = {"jacket": "#3A3833", "shirt": "#E4DFD4", "coat": "#2A2422"}
+TRIM = {"jacket": "#3A3833", "blazer": "#26221F", "bomber": "#8C8A84", "shirt": "#E4DFD4", "coat": "#2A2422"}
 
 
 def build(suit) -> dict[str, tuple[Cloth, dict]]:
@@ -1015,7 +1176,7 @@ def build(suit) -> dict[str, tuple[Cloth, dict]]:
         "tee": t.tee,
         "crop": lambda: t.tee(hem=suit.y_waist + 0.03, loose=0.35),
         "longsleeve": t.longsleeve, "shirt": t.shirt, "sweater": t.sweater, "hoodie": t.hoodie,
-        "jacket": t.jacket, "coat": t.coat,
+        "jacket": t.jacket, "coat": t.coat, "blazer": t.blazer, "bomber": t.bomber,
     }
     out = {}
     for name, (slot, label, layer, size, thick) in SPECS.items():

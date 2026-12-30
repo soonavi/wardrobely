@@ -79,7 +79,7 @@ class GLB:
         self.doc["accessors"].append(acc)
         return len(self.doc["accessors"]) - 1
 
-    def sparse_vec3(self, delta: np.ndarray, eps: float = 1e-7) -> int:
+    def sparse_vec3(self, delta: np.ndarray, eps: float = 1e-5) -> int:  # metres: a hundredth of a millimetre
         """A VEC3 float accessor storing only the rows of `delta` that move.
 
         Most shape targets touch a fraction of the body (a face shape moves a

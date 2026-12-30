@@ -177,3 +177,39 @@ export function clearSkin(cloth: Float32Array, index: ArrayLike<number>, { at, n
   }
   return moved;
 }
+
+/**
+ * Even out sleeves, and the line of their hems. Under a heavy arm the skin a
+ * sleeve was bound to folds, and drags single points of the cloth with it. Edges
+ * are averaged only along themselves, so a hem keeps its length and its width.
+ */
+export function calmSleeves(cloth: Float32Array, index: ArrayLike<number>, first: ArrayLike<number> | null, sleeve: Uint8Array, passes: number): void {
+  const of = (v: number) => (first ? first[v] : v);
+  const uses = new Map<number, number>();
+  const n = sleeve.length;
+  for (let t = 0; t < index.length; t += 3) for (let k = 0; k < 3; k++) {
+    const a = of(index[t + k]), b = of(index[t + ((k + 1) % 3)]);
+    if (a === b || (!sleeve[a] && !sleeve[b])) continue;
+    const key = Math.min(a, b) * n + Math.max(a, b);
+    uses.set(key, (uses.get(key) ?? 0) + 1);
+  }
+  const rim = new Uint8Array(n);
+  uses.forEach((count, key) => { if (count === 1) rim[Math.floor(key / n)] = rim[key % n] = 1; });
+  const sum = new Float32Array(n * 4);
+  for (let pass = 0; pass < passes; pass++) {
+    sum.fill(0);
+    uses.forEach((count, key) => {
+      const a = Math.floor(key / n), b = key % n;
+      for (const [to, from] of [[a, b], [b, a]]) {
+        if (!sleeve[to] || (rim[to] && count !== 1)) continue;
+        for (let k = 0; k < 3; k++) sum[to * 4 + k] += cloth[from * 3 + k];
+        sum[to * 4 + 3]++;
+      }
+    });
+    for (let v = 0; v < n; v++) {
+      const c = sum[v * 4 + 3];
+      if (c && of(v) === v) for (let k = 0; k < 3; k++) cloth[v * 3 + k] += (sum[v * 4 + k] / c - cloth[v * 3 + k]) * 0.5;
+    }
+    if (first) for (let v = 0; v < n; v++) if (first[v] !== v && sleeve[v]) for (let k = 0; k < 3; k++) cloth[v * 3 + k] = cloth[first[v] * 3 + k];
+  }
+}

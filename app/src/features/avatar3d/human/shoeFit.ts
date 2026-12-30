@@ -118,7 +118,7 @@ function reseat(cloth: Float32Array, reach: Reach, want: (r: number, a: number, 
  * Stand trouser legs just outside the shoes under them. Returns whether
  * anything moved. Cloth that clears the shoe already is left alone.
  */
-export function drapeOverShoes(cloth: Float32Array, shoes: Float32Array, gap = 0.004, most = 0.05): boolean {
+export function drapeOverShoes(cloth: Float32Array, shoes: Float32Array, gap = 0.003, most = 0.03): boolean {
   let moved = false;
   for (const side of [1, -1]) {
     const reach = measure(side, cloth, shoes);

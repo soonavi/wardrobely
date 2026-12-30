@@ -143,8 +143,8 @@ const skin = (material: THREE.MeshStandardMaterial) =>
         .replace("#include <lights_physical_fragment>", "#include <lights_physical_fragment>\nmaterial.specularColor = vec3( 0.028 );\nmaterial.specularF90 = 0.25;")
         // A white room mirrored in deep skin turns it grey and rims the jaw.
         .replace("#include <lights_fragment_end>", `#include <lights_fragment_end>
-          reflectedLight.indirectSpecular *= uDeep * uDeep;
-          reflectedLight.indirectDiffuse *= mix( 1.35, 1.0, uDeep );`)
+          reflectedLight.indirectSpecular *= mix( 0.45, 1.0, uDeep );
+          reflectedLight.indirectDiffuse *= mix( 2.7, 1.42, uDeep );`)
         // The vertex colour is a stand-in for the photo's lips.
         .replace("#include <color_fragment>", `
           stubble = 0.0;

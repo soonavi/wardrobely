@@ -26,7 +26,7 @@ Source: MakeHuman system assets, "clothes" folder, CC0 1.0.
 | longsleeve, sweater, hoodie | `male_casualsuit02` |
 | shirt | `male_casualsuit03` |
 | jacket | `male_casualsuit05` |
-| coat | `male_elegantsuit01` |
+| coat, blazer | `male_elegantsuit01` |
 | sleeve creases only | `male_casualsuit01` |
 
 Taken: mesh and the creases in the normal maps. Not used: the colour and
@@ -48,6 +48,7 @@ stitches, pockets, buttons, hood and cords were added, by
 | File | Source | Licence |
 |---|---|---|
 | Uppers of `G_sneakers`, `G_boots`, `G_flats` in `selv-human.glb` | shape of `shoes02`, `shoes03` and `shoes01`, MakeHuman system assets | CC0 1.0 |
+| sandals and ballet flats in `selv-human.glb`, `shoe_plain.jpg` | built round the foot by `tools/avatar-build/selv_avatar/footwear.py` | Selv's own |
 | `shoe_flats.jpg` | diffuse and normal maps of `shoes01`, an unbranded leather shoe | CC0 1.0 |
 | `shoe_sneakers.jpg`, `shoe_boots.jpg` | seams, stitching and grain drawn by `tools/avatar-build/selv_avatar/footwear.py` | Selv's own |
 
@@ -79,6 +80,7 @@ show sneaker brands.
 | `fabric_canvas.jpg` | cloth relief | https://polyhaven.com/a/hessian_380 | CC0 1.0 | slopes and brightness only, colour and broad blotches removed, made to tile |
 | `fabric_pique.jpg` | cloth relief | https://polyhaven.com/a/waffle_pique_cotton | CC0 1.0 | slopes and brightness only, colour and broad blotches removed, made to tile |
 | `fabric_chunky.jpg`, `fabric_rib.jpg` | knitted stitches | drawn by `tools/fabric-maps/build.py` | Selv's own | |
+| `fabric_quilt.jpg` | down baffles | drawn by `tools/fabric-maps/build.py` | Selv's own | |
 | `fabric_rumple.jpg` | creases | simulated by `tools/fabric-maps/wrinkles.py` | Selv's own | |
 
 ## Light

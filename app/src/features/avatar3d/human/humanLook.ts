@@ -14,7 +14,7 @@ import { applyGarmentDetail } from "./garmentDetail";
 import { planPhoto } from "./garmentPhoto";
 import { applyBaseFabric, applyFabric } from "./fabricSurface";
 import { applyGarmentPhoto, clearGarmentPhoto, setGarmentOpen } from "./garmentPhotoGpu";
-import { pickGarmentTemplate, templatePartName, TEMPLATE_INFO, type GarmentTemplateId } from "./garmentTemplates";
+import { garmentPart, pickGarmentTemplate, TEMPLATE_INFO, type GarmentTemplateId } from "./garmentTemplates";
 import type { HumanRig } from "./humanRig";
 import type { GarmentPhotos } from "./useGarmentPhotos";
 import { applyHumanSurface, surfaceFor, type HumanSurface, type HumanTextures } from "./humanSurface";
@@ -119,7 +119,7 @@ export function buildHumanLook(
     // A jacket shows what is under it at the neck, so it does not count.
     if (covers === "torso" || covers === "full") torsoCovered = true;
     if (covers === "legs") legsCovered = true;
-    const part = templatePartName(template);
+    const part = garmentPart(template, visual.name);
     if (garments.some((g) => g.part === part)) return;
     garments.push({ part, template, color: visual.color, slot, name: visual.name ?? null, photoUrl: visual.textureUrl, open });
   };
@@ -178,9 +178,8 @@ function safeColor(hex: string, fallback: string): THREE.Color {
  * whose photo is in `photos` wears it, or at least its true colour.
  */
 export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentPhotos, textures?: HumanTextures): { missing: string[]; unknownTargets: string[] } {
-  rig.openParts = new Set(look.garments.filter((g) => g.open).map((g) => g.part));
-  const { missing } = rig.setWorn(look.worn);
-  const { unknown } = rig.setShape(resolveShapeWeights(look.shape, rig.manifest));
+  const open = look.garments.filter((g) => g.open).map((g) => g.part);
+  const { missing, unknown } = rig.wear(look.worn, open, resolveShapeWeights(look.shape, rig.manifest));
   const colors: Record<string, THREE.Color> = {};
   for (const [role, hex] of Object.entries(look.roleColors)) {
     colors[role] = safeColor(hex, "#888888");

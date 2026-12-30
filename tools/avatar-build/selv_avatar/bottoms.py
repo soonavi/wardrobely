@@ -257,7 +257,7 @@ def turned(c: Cloth, s: Skin, thick: float = 0.0022, depth: float = 0.014) -> tu
                 m += k
             rid = m + np.arange(k)
             of.append(ids)
-            uvs.append(uv_of[sr] + (0.0004 * (r + 1)))
+            uvs.append(np.minimum(uv_of[sr] + (0.0004 * (r + 1)), np.maximum(uv_of[sr], 1.0)))
             a, b = prev_r, np.roll(prev_r, -1)
             d, e = rid, np.roll(rid, -1)
             tris.append(np.concatenate([np.stack([a, d, b], 1), np.stack([b, d, e], 1)]))
@@ -295,6 +295,10 @@ def leg_axis(suit, V, side):
     return c
 
 
+def side_of(c: Cloth) -> np.ndarray:
+    return np.where(c.V[:, 0] >= 0, 1, -1)
+
+
 def widen(suit, c: Cloth, side, amount) -> None:
     """Scale the leg about its own axis; `amount` per vertex, 0 leaves it."""
     at = leg_axis(suit, c.V, side)
@@ -321,7 +325,7 @@ def hang_legs(room: Room, c: Cloth, skin: Skin, meta: dict, *, gap, wide, extra,
     # Longer than the leg it is worn on: the spare gathers where it can.
     below = np.clip(suit.y_knee + 0.10 - y, 0, None)
     rest[:, 1] -= below * extra
-    g = gap + 0.020 * smoothstep(0.21, 0.13, y) * (y.min() < 0.2)      # over a shoe, not just a foot
+    g = gap + 0.010 * smoothstep(0.21, 0.13, y) * (y.min() < 0.2)      # over a shoe, not just a foot
     rng = np.random.default_rng(7)
     start = r.V + rng.normal(0, 0.0007, X.shape) * mass[:, None]
     X = simulate(start, c.T, rest, room.body, gap=g, steps=steps, gravity=6.0, bend=bend, friction=0.4,
@@ -341,12 +345,41 @@ def room_pose_guess(room, V, side):
     return room.pose(V, (surf.tris[t], np.clip(b, 0, 1)))
 
 
+def lift_waist(suit, c: Cloth, by: float) -> None:
+    """The source sits on the hip bones: carry its waistband up to a mid rise,
+    drawn in to the body it then lies on."""
+    top = float(c.V[:, 1].max())
+    k = smoothstep(top - 0.13, top - 0.02, c.V[:, 1])
+    c.V[:, 1] += by * k
+    _, _, q = suit.body.closest(c.V, k=10)
+    off = c.V - q
+    far = np.linalg.norm(off, axis=1)
+    c.V -= off * (np.clip(far - 0.007, 0, None) / np.maximum(far, 1e-9) * k)[:, None]
+    smooth(c, iterations=3, lam=0.4)
+
+
+def straight(suit, X, side, knee: float, hem: float) -> np.ndarray:
+    """How much to widen each point so that the leg goes from `knee` to `hem`
+    (radii) in one line, whatever the calf under it or the source's flare do."""
+    at = leg_axis(suit, X, side)
+    r = np.linalg.norm(X[:, [0, 2]] - at, axis=1)
+    want = np.interp(X[:, 1], [suit.y_ankle, suit.y_knee], [hem, knee])
+    mean = np.ones(len(X)) * 0.08
+    y = np.round(X[:, 1] / 0.02).astype(int)
+    for s in (1, -1):
+        for level in np.unique(y[side == s]):
+            m = (side == s) & (y == level)
+            mean[m] = r[m].mean()
+    return (want / np.maximum(mean, 1e-3) - 1) * smoothstep(suit.y_knee + 0.10, suit.y_knee - 0.06, X[:, 1])
+
+
 def make_jeans(room):
     c, s = panel(room.ctx, "male_casualsuit03", 2, lambda V: V[:, 1].min() < 0.2)
     s.uv = to_sheet(s.uv, JEANS_SHEET)
     k = room.suit
+    lift_waist(k, c, 0.035)
     return hang_legs(room, c, s, {"slot": "bottom", "label": "Jeans", "detail": {"map": "cloth_jeans"}}, gap=0.005, pin=0.05, steps=500,
-                     wide=lambda X: 0.05 * smoothstep(k.y_crotch, k.y_knee, X[:, 1]) + 0.10 * smoothstep(0.3, 0.12, X[:, 1]), extra=0.035)
+                     wide=lambda X: 0.03 * smoothstep(k.y_crotch, k.y_knee, X[:, 1]) + straight(k, X, side_of(c), 0.070, 0.064), extra=0.006)
 
 
 def plain_legs(room):
@@ -359,8 +392,9 @@ def plain_legs(room):
 def make_trousers(room):
     c, s = plain_legs(room)
     k = room.suit
+    lift_waist(k, c, 0.045)
     return hang_legs(room, c, s, {"slot": "bottom", "label": "Wide trousers", "detail": {"map": "cloth_trousers"}}, gap=0.007, pin=0.045, steps=500,
-                     wide=lambda X: 0.16 * smoothstep(k.y_crotch + 0.06, k.y_knee, X[:, 1]), extra=0.015, bend=0.2)
+                     wide=lambda X: 0.10 * smoothstep(k.y_crotch + 0.06, k.y_knee, X[:, 1]) + straight(k, X, side_of(c), 0.086, 0.082), extra=0.004, bend=0.25)
 
 
 def make_shorts(room):
@@ -431,7 +465,7 @@ def flare(room, ang, y, waist, ease, open_, hip=0.93):
 def make_skirt(room, label, hem, open_, cols, bend=0.08):
     suit = room.suit
     waist = suit.y_waist - 0.03
-    rows = int(round((waist - hem) / 0.0095))
+    rows = int(round((waist - hem) / 0.0160))
     ang = np.linspace(-np.pi, np.pi, cols, endpoint=False)
     y = np.linspace(waist, hem, rows + 1)
     G, Y = np.meshgrid(ang, y)
@@ -496,7 +530,7 @@ def make_dress(room, label, hem, sleeve, neck, open_, bend=0.08):
     ang = np.arctan2(X[loop, 0], X[loop, 2] - room.z)
     r0 = np.hypot(X[loop, 0], X[loop, 2] - room.z)
     y0 = X[loop, 1]
-    rows = int(round((waist - hem) / 0.0125))
+    rows = int(round((waist - hem) / 0.0176))
     V, T, n, prev = [X], [b.T], len(X), loop
     for k in range(1, rows + 1):
         y = y0 + (hem - y0) * k / rows

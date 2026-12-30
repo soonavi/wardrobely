@@ -53,6 +53,8 @@ export const FABRIC_LIBRARY: Record<FabricId, Fabric> = {
   twill: { ...cloth, map: "fabric_twill", tile: 0.13, relief: 0.09, light: 1, roughness: 0.86, sheen: 0.15, rumple: 0.12, rumpleTile: 0.6 },
   suiting: { ...cloth, map: "fabric_twill", tile: 0.13, relief: 0.07, light: 1.1, roughness: 0.8, sheen: 0.25, rumple: 0.06, rumpleTile: 0.8, blotch: 0.02 },
   nylon: { ...cloth, map: "fabric_nylon", tile: 0.13, relief: 0.09, light: 0.8, roughness: 0.6, specular: 0.6, sheen: 0.1, rumple: 0.17, rumpleTile: 0.3, blotch: 0 },
+  // Baffles of down, 9 cm deep: drawn, not scanned.
+  quilt: { ...cloth, map: "fabric_quilt", tile: 0.36, relief: 0.42, light: 0.5, roughness: 0.55, specular: 0.7, sheen: 0.1, rumple: 0.2, rumpleTile: 0.22, blotch: 0 },
   stretch: { ...cloth, map: "fabric_nylon", tile: 0.13, relief: 0.05, light: 0.5, roughness: 0.62, specular: 0.45, sheen: 0.2, rumple: 0.012, rumpleTile: 0.4, blotch: 0 },
   mesh: { ...cloth, map: "fabric_pique", tile: 0.08, relief: 0.22, light: 2.5, roughness: 0.85, sheen: 0.2, rumple: 0.02 },
   wool: { ...cloth, map: "fabric_wool", tile: 0.18, relief: 0.17, light: 1.8, roughness: 0.96, sheen: 0.55, sheenRoughness: 0.7, rumple: 0.07, rumpleTile: 0.8, blotch: 0.06 },

@@ -11,7 +11,7 @@ import type { GarmentTemplateId } from "./garmentTemplates";
 
 export const FABRICS = [
   "jersey", "sweat", "marl", "fleece", "teddy", "denim", "poplin", "oxford", "flannel", "linen", "satin", "crepe",
-  "twill", "suiting", "nylon", "stretch", "mesh", "wool", "tweed", "corduroy", "velvet", "suede", "leather", "patent",
+  "twill", "suiting", "nylon", "quilt", "stretch", "mesh", "wool", "tweed", "corduroy", "velvet", "suede", "leather", "patent",
   "knit", "chunky", "rib", "canvas", "pique", "felt", "straw", "metal", "plastic", "rubber",
 ] as const;
 
@@ -42,6 +42,7 @@ type Rule = [RegExp, FabricId];
 
 // In order; the first match wins. The more particular word comes first.
 const NAMED: Rule[] = [
+  [/\b(puffer|quilted|down (jacket|coat|vest))\b/, "quilt"],
   [/\b(suede|nubuck)\b/, "suede"],
   [/\b(patent|vinyl|pvc|latex)\b/, "patent"],
   [/\b(p?leather|leatherette|biker|moto)\b/, "leather"],

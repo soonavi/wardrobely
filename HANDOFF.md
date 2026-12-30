@@ -61,7 +61,7 @@ Where things live:
 
 ```bash
 cd app && npm ci
-npm run typecheck && npm test -- --ci && npm run lint     # 644 tests
+npm run typecheck && npm test -- --ci && npm run lint     # 694 tests
 
 # see the screens
 EXPO_PUBLIC_SUPABASE_URL=https://selvtest.supabase.co EXPO_PUBLIC_SUPABASE_ANON_KEY=test-anon-key \
@@ -138,6 +138,29 @@ not a blank screen. But that is a design intention, not a measurement.
 8. **Launch blockers that are not engineering** — Apple Developer enrolment,
    attorney review of the privacy policy and Terms, account deletion proven on
    a device. `SHIP_READINESS.md` lists them; none has moved.
+9. **The avatar does not yet pass for a photograph.** What still gives it away,
+   worst first:
+   - *Tailoring.* `G_blazer` has a shirt-like collar and no notched lapel, and
+     sits boxy and short, so a long tee shows below it. Outer shoulders are round and full. A trench has no belt, a
+     denim jacket is the field jacket in denim, and every cut comes from its
+     name (`garmentPart` in `garmentTemplates.ts`).
+   - *Coat front.* The under side of the opening still ripples, and closed over
+     nothing there is a small gap above the top button.
+   - *Shoes.* `G_pumps` serves heels too, but is flat: the foot cannot pitch.
+     High tops have no raised collar.
+   - *Far end of the size slider.* Tee sleeves on a feminine frame still crease
+     and nick at the back of the arm at volume 2.5 (`layers.test.ts` holds the
+     measured ceiling); coats keep a slight shelf at the waist of big men.
+   - *Skirts* on wide hips still stand out at hand height. Jeans in strong
+     colours fade paler than the colour picked, and have no modelled fly.
+   - *Skin* renders darker than before the new light, most on the deepest tones
+     (median 46 against 57 on the same crop); more fill in `humanSurface.ts`
+     hardly moved it, so the cause is the direct light.
+10. **The avatar has never been timed on a phone.** Fitting clothes is plain JS.
+    `HumanRig.wear` skips whatever has not changed, but a new body shape in
+    layered clothes refits everything. The middle and low picture tiers, texture
+    release (`useHumanTextures`) and the frame watch were only checked in a
+    browser and in tests, not on expo-gl or Hermes.
 
 ---
 

@@ -80,6 +80,14 @@ const EYE_TARGET: Record<EyeShapeId, string | null> = {
   upturned: "EyesUpturned",
 };
 
+/**
+ * MakeHuman's thinnest body is not one anybody chose: past about half way the
+ * slider closes in on it ever more slowly.
+ */
+function easeThin(k: number): number {
+  return k <= 0.45 ? k : 0.45 + 0.3 * Math.tanh((k - 0.45) / 0.3);
+}
+
 function metricSum(weights: ShapeWeights, manifest: HumanManifest, key: "stature" | "bmi"): number {
   let total = manifest.metrics[key];
   for (const [name, w] of Object.entries(weights)) {
@@ -167,7 +175,10 @@ export function resolveShapeWeights(shape: HumanShape, manifest: HumanManifest):
     w.Heavy = k;
     if (f !== 0) w.X_Gain = f * k;
   } else if (v < 0) {
-    const k = clamp(-v, 0, LIMIT.thin);
+    const measured = !!(shape.weightKg && shape.weightKg > 0);
+    const k = measured ? clamp(-v, 0, LIMIT.thin) : easeThin(clamp(-v, 0, LIMIT.thin));
+    // Narrowing a body twice over leaves a frame with nothing on it.
+    if (!measured) for (const name of ["ChestSmall", "WaistNarrow", "HipNarrow"]) if (w[name]) w[name] *= 1 - 0.6 * k;
     w.Thin = k;
     if (f !== 0) w.X_Loss = f * k;
   }

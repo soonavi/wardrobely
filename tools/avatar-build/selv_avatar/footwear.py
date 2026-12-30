@@ -686,7 +686,9 @@ PAINT = {"sneakers": paint_sneakers, "boots": paint_boots, "flats": paint_flats}
 
 
 def shoe_images(ctx, out: str) -> dict[str, int]:
-    return {f"shoe_{n}.jpg": detail.save(os.path.join(out, f"shoe_{n}.jpg"), PAINT[n](ctx, _shoe(ctx, n)), 88) for n in SHOES}
+    # sandals and ballet flats have nothing drawn on them, only a sole of another colour
+    plain = {"shoe_plain.jpg": detail.save(os.path.join(out, "shoe_plain.jpg"), np.full((8, 8, 3), (0.5, 0.5, 0.8)), 95)}
+    return plain | {f"shoe_{n}.jpg": detail.save(os.path.join(out, f"shoe_{n}.jpg"), PAINT[n](ctx, _shoe(ctx, n)), 88) for n in SHOES}
 
 
 # --------------------------------------------------------------------------
@@ -725,8 +727,211 @@ def hidden(ctx, opening: np.ndarray, margin=0.010) -> list[list[int]]:
     return runs
 
 
+# --------------------------------------------------------------------------
+# shoes with little to them: cut straight from the shape of the foot
+# --------------------------------------------------------------------------
+def _hull(ctx, ys: float, n: int = 96):
+    """The foot from above as one convex line, ordered, with its outward normals."""
+    from scipy.spatial import ConvexHull
+
+    P = ctx.P0[np.unique(ctx.group_tris("body"))]
+    P = P[(P[:, 0] > 0.01) & (P[:, 1] < ys)]
+    h = P[ConvexHull(P[:, [0, 2]]).vertices]
+    L, _ = resample(h * [1, 0, 1], n + 1)
+    L = L[:-1]
+    # a waist on the inner side, where a foot arches
+    for k in range(3):
+        L[:, k] = ndi.gaussian_filter1d(L[:, k], 2.0, mode="wrap")
+    d = np.roll(L, -1, axis=0) - np.roll(L, 1, axis=0)
+    out = geom.unit(np.stack([-d[:, 2], 0 * d[:, 0], d[:, 0]], axis=1))
+    if ((L - L.mean(axis=0)) * out).sum() < 0:
+        L, out = L[::-1], out[::-1]
+        d = -d[::-1]
+        out = np.where((((L - L.mean(axis=0)) * out).sum() < 0), -out, out)
+    return L, out
+
+
+def _slab(L, out, grow: float, top: float, bottom: float):
+    """A sole: rounded edge, flat above and below."""
+    mid = L.mean(axis=0)
+    rings = [(None, top), (grow - 0.0015, top), (grow, top - 0.0012), (grow, bottom + 0.001), (grow - 0.001, bottom), (None, bottom)]
+    V, n = [], len(L)
+    for off, y in rings:
+        r = mid + (L - mid) * 0.02 if off is None else L + out * off
+        V.append(r * [1, 0, 1] + [0, y, 0])
+    i = np.arange(n)
+    j = np.roll(i, -1)
+    T = np.concatenate([np.concatenate([np.stack([a * n + i, a * n + j, (a + 1) * n + i], 1), np.stack([a * n + j, (a + 1) * n + j, (a + 1) * n + i], 1)]) for a in range(len(rings) - 1)])
+    V = np.concatenate(V)
+    N = geom.vertex_normals(V, T)
+    if (N[n * 2:n * 3] * out).sum() < 0:
+        T = T[:, ::-1]
+    return V, T
+
+
+def _band(path, normal, along, width: float, thick: float):
+    """A strap with rounded edges along `path`."""
+    a = np.array([(-0.5, 0.0), (-0.46, 0.8), (-0.3, 1.0), (0.3, 1.0), (0.46, 0.8), (0.5, 0.0)])
+    P = np.stack([path + along * width * u + normal * thick * v for u, v in a], axis=1)
+    n, k = P.shape[:2]
+    i, j = np.meshgrid(np.arange(n - 1), np.arange(k - 1), indexing="ij")
+    p = (i * k + j).ravel()
+    T = np.concatenate([np.stack([p, p + 1, p + k], 1), np.stack([p + 1, p + k + 1, p + k], 1)])
+    V = P.reshape(-1, 3)
+    if (geom.vertex_normals(V, T) * np.repeat(normal, k, axis=0)).sum() < 0:
+        T = T[:, ::-1]
+    return V, T
+
+
+def _over(ctx, z: float, tilt: float, lift: float, floor: float, y0: float = 0.02, n: int = 34):
+    """A line over the foot from floor to floor in the plane through (y0, z)
+    leaning back by `tilt`, `lift` off the skin, spanning toes as a strap does."""
+    P = ctx.P0[np.unique(ctx.group_tris("body"))]
+    P = P[(P[:, 0] > 0.01) & (P[:, 1] < 0.2)]
+    plane = P[:, 2] - z + (P[:, 1] - y0) * tilt
+    q = P[np.abs(plane) < 0.011][:, :2]
+    from scipy.spatial import ConvexHull
+
+    h = q[ConvexHull(q).vertices]
+    mid = np.array([(h[:, 0].min() + h[:, 0].max()) / 2, 0.012])
+    th = np.linspace(-1.95, 1.95, n)
+    D = np.stack([np.sin(th), np.cos(th)], axis=1)
+    m = np.roll(h, -1, axis=0) - h
+    nr = geom.unit(np.stack([m[:, 1], -m[:, 0]], axis=1))
+    with np.errstate(divide="ignore", invalid="ignore"):
+        t = np.einsum("ij,ij->i", nr, h - mid) / (D @ nr.T)
+    r = np.where(t > 0, t, np.inf).min(axis=1)
+    r = ndi.gaussian_filter1d(r, 1.0, mode="nearest") + lift
+    X = mid + D * r[:, None]
+    X[:, 1] = np.maximum(X[:, 1], floor)
+    path = np.stack([X[:, 0], X[:, 1], z - (X[:, 1] - y0) * tilt], axis=1)
+    normal = geom.unit(np.stack([D[:, 0], D[:, 1], tilt * D[:, 1]], axis=1))
+    tangent = np.gradient(path, axis=0)
+    return path, normal, geom.unit(np.cross(tangent, normal))
+
+
+def _collect(pieces):
+    V, T, C, n = [], [], [], 0
+    for (v, t), color in pieces:
+        V.append(v)
+        T.append(np.asarray(t) + n)
+        C.append(np.broadcast_to(color, (len(v), 4)).astype(float))
+        n += len(v)
+    return np.concatenate(V), np.concatenate(T), np.concatenate(C)
+
+
+LEATHER, SOLE = (1, 1, 1, 1), (1, 1, 1, 0)
+
+
+def sandals(ctx):
+    """Two straps over the toes, one round the ankle, and a footbed."""
+    L, out = _hull(ctx, 0.03)
+    z0, z1 = L[:, 2].min(), L[:, 2].max()
+    at = lambda f: z0 + (z1 - z0) * f
+    pieces = [(_slab(L, out, 0.006, 0.001, -0.009), LEATHER), (_slab(L, out, 0.0075, -0.009, -0.021), SOLE)]
+    for f, width in ((0.76, 0.024), (0.63, 0.022)):
+        pieces.append((_band(*_over(ctx, at(f), 0.25, 0.0012, -0.004), width, 0.0022), LEATHER))
+    # round the ankle, above the heel
+    P = ctx.P0[np.unique(ctx.group_tris("body"))]
+    P = P[(P[:, 0] > 0.01) & (np.abs(P[:, 1] - 0.088) < 0.008)][:, [0, 2]]
+    from scipy.spatial import ConvexHull
+
+    ring = P[ConvexHull(P).vertices]
+    ring = np.stack([ring[:, 0], np.full(len(ring), 0.088), ring[:, 1]], axis=1)
+    R, _ = resample(ring, 49)
+    N = geom.unit((R - R.mean(axis=0)) * [1, 0, 1])
+    R = R + N * 0.0015 - [0, 1, 0] * (0.010 * (R[:, 2:] - R[:, 2].mean()) / np.ptp(R[:, 2]))
+    pieces.append((_band(R, N, np.tile([0.0, 1.0, 0.0], (len(R), 1)), 0.012, 0.0022), LEATHER))
+    # the counter that holds the ankle strap to the sole
+    for side in (1, -1):
+        i = np.argmax(R[:, 0] * side - np.abs(R[:, 2] - R[:, 2].mean()) * 0.5)
+        k = np.linspace(0, 1, 9)[:, None]
+        j = np.argmin(np.abs(L[:, 2] - R[i, 2]) + (L[:, 0] * side < L[:, 0].mean() * side) * 9)
+        foot = L[j] * [1, 0, 1] + out[j] * 0.002 + [0, -0.003, 0]
+        path = R[i] * k + foot * (1 - k) + np.array([side * 0.004, 0, 0]) * np.sin(np.pi * k)
+        nor = np.tile([float(side), 0.0, 0.0], (9, 1))
+        pieces.append((_band(path, nor, np.tile([0.0, 0.0, 1.0], (9, 1)), 0.013, 0.0022), LEATHER))
+    return *_collect(pieces), np.zeros((0, 3))
+
+
+def pumps(ctx):
+    """A ballet flat: low round the foot, open over the instep, a thin sole."""
+    L, out = _hull(ctx, 0.035, 120)
+    z0, z1 = L[:, 2].min(), L[:, 2].max()
+    f = (L[:, 2] - z0) / (z1 - z0)
+    n, rows = len(L), 12
+    # the topline: a cup at the heel, low at the sides, closing over the toes
+    side = 0.030 + 0.020 * _smooth((0.16 - f) / 0.16)
+    foot = geom.TriMesh(ctx.P0, ctx.group_tris("body")[(ctx.P0[ctx.group_tris("body")][:, :, 0].min(axis=1) > 0.005)])
+    mid = np.array([L[:, 0].mean(), 0.0, 0.0])
+    throat = z0 + (z1 - z0) * 0.74
+    rings = []
+    for r in np.linspace(0, 1, rows):
+        toe = _smooth((f - 0.62) / 0.2)
+        # toward the throat line over the toes, straight up elsewhere
+        centre = np.stack([np.full(n, mid[0]) + (L[:, 0] - mid[0]) * 0.55, 0 * f, np.minimum(L[:, 2], throat)], axis=1)
+        flat = L * [1, 0, 1] + out * 0.003
+        in_ = flat + (centre - flat) * (r ** 1.6 * toe)[:, None]
+        rings.append(np.stack([in_[:, 0], side * r * (1 - toe) + toe * 0.030 * np.sin(r * np.pi / 2), in_[:, 2]], axis=1))
+    V = np.stack(rings)
+    # over the skin wherever that is higher, and drawn in to it at the sides
+    flat = V.reshape(-1, 3)
+    for _ in range(4):
+        t, _, q = foot.closest(flat, k=12)
+        nor = geom.unit(geom.face_normals(foot.P, foot.tris[t]))
+        depth = np.einsum("ij,ij->i", flat - q, nor)
+        flat = flat + nor * np.clip(0.0036 - depth, 0, 0.014)[:, None] - nor * (np.clip(depth - 0.0046, 0, 0.02) * np.repeat(np.linspace(0, 1, rows) ** 2, n))[:, None] * 0.6
+        flat = flat.reshape(rows, n, 3)
+        for k in range(3):
+            flat[1:, :, k] = ndi.gaussian_filter1d(flat[1:, :, k], 1.3, axis=1, mode="wrap")
+        flat = flat.reshape(-1, 3)
+    V = flat.reshape(rows, n, 3)
+    # rolled topline and the lining below it
+    edge = V[-1]
+    inward = geom.unit(edge.mean(axis=0) * [1, 0, 1] - edge * [1, 0, 1])
+    more = [edge + inward * 0.0010 + [0, 0.0010, 0], edge + inward * 0.0022 + [0, 0.0003, 0], edge + inward * 0.0028 - [0, 0.006, 0]]
+    V = np.concatenate([V, np.stack(more)])
+    R = len(V)
+    i, j = np.meshgrid(np.arange(R - 1), np.arange(n), indexing="ij")
+    p, q, a, b = (i * n + j).ravel(), (i * n + (j + 1) % n).ravel(), ((i + 1) * n + j).ravel(), ((i + 1) * n + (j + 1) % n).ravel()
+    T = np.concatenate([np.stack([p, q, a], 1), np.stack([q, b, a], 1)])
+    V = V.reshape(-1, 3)
+    if (geom.vertex_normals(V, T)[n * 3:n * 4] * out).sum() < 0:
+        T = T[:, ::-1]
+    heel = L[:, 2] < z0 + 0.055
+    H = L[heel] - [0, 0, 0]
+    c = H.mean(axis=0)
+    pad, _ = resample(H[np.argsort(np.arctan2(H[:, 0] - c[0], H[:, 2] - c[2]))], 41)
+    pad = pad[:-1]
+    po = geom.unit((pad - pad.mean(axis=0)) * [1, 0, 1])
+    pieces = [((V, T), LEATHER), (_slab(L, out, 0.0045, 0.001, -0.005), SOLE), (_slab(pad, po, 0.003, -0.005, -0.012), SOLE)]
+    return *_collect(pieces), edge
+
+
+SIMPLE = {"sandals": (sandals, "Sandals", "#4A3527"), "pumps": (pumps, "Ballet flats", "#2B2019")}
+
+
+def simple_part(ctx, name: str) -> Part:
+    make, label, trim = SIMPLE[name]
+    V, T, C, opening = make(ctx)
+    n = len(V)
+    mirror = np.concatenate([V, V * [-1, 1, 1]])
+    names = ctx.rig.names
+    J = np.zeros((2 * n, 4), dtype=np.uint8)
+    J[:, 0] = np.where(np.arange(2 * n) >= n, names.index("foot_r"), names.index("foot_l"))
+    weights = np.tile(np.array([1, 0, 0, 0], dtype=np.float32), (2 * n, 1))
+    return Part(
+        name=f"G_{name}", positions=mirror, tris=np.concatenate([T, T[:, ::-1] + n]), uvs=np.full((2 * n, 2), 0.5), colors=np.tile(C, (2, 1)),
+        material=Material("Shoe_" + name, color=(0.55, 0.57, 0.62, 1), roughness=0.45, double_sided=True, role="cloth"),
+        kind="garment", bind_surface="body", visible=False, skin_weights=(J, weights),
+        meta={"id": name, "slot": "shoes", "label": label, "layer": 2, "offset": "world", "sole": round(float(-V[:, 1].min()), 4),
+              "stiff": [0.055, 0.11], "detail": {"map": "shoe_plain", "trim": trim, "trimRoughness": 0.6},
+              "hides": hidden(ctx, opening, 0.005) if len(opening) else []},
+    )
+
+
 def footwear_parts(ctx) -> list[Part]:
-    out = []
+    out = [simple_part(ctx, name) for name in SIMPLE]
     names = ctx.rig.names
     for name, spec in SHOES.items():
         s = _shoe(ctx, name)

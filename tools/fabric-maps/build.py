@@ -171,6 +171,24 @@ def knit(size: int, across: int, down: int, rib: int = 0, seed: int = 3) -> np.n
     return encode(a[..., 0], a[..., 1], a[..., 2])
 
 
+def quilt(size: int, down: int = 4, seed: int = 9) -> np.ndarray:
+    """Baffles filled with down: round between two lines of stitching, puckered along them."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:size, 0:size] / size
+    noise = lambda sx, sy: (lambda q: q / q.std())(ndimage.gaussian_filter(rng.standard_normal((size, size)), (sy, sx), mode="wrap"))
+    row = y * down + 0.012 * noise(18, 18)
+    t = row - np.floor(row)
+    puff = np.sqrt(np.maximum(1 - (2 * t - 1) ** 2, 0)) ** 0.8
+    near = 1 - np.abs(2 * t - 1)
+    pucker = noise(5, 14) * np.exp(-near / 0.35) * 0.10 * np.clip(near / 0.06, 0, 1)
+    h = (puff + pucker + 0.05 * noise(14, 9) * puff) * 0.5
+    u, v = slopes(ndimage.gaussian_filter(h, 1.3, mode="wrap"), 1.0)
+    light = -0.35 * np.exp(-near / 0.05) + 0.03 * noise(2, 2)
+    # The stitching turns sharply; the rest of the picture sets the scale.
+    a = encode(np.clip(u, -0.05, 0.05), np.clip(v, -0.05, 0.05), light - light.mean())
+    return np.clip(a, 0, 1)
+
+
 def creases(size: int) -> np.ndarray:
     h = rumple(size)
     u, v = slopes(h, size)
@@ -190,6 +208,7 @@ def main() -> None:
     jobs = {name: (lambda s=spec: from_scan(args.cache, s)) for name, spec in SCANS.items()}
     jobs["chunky"] = lambda: knit(512, 14, 18)
     jobs["rib"] = lambda: knit(512, 32, 36, rib=2)
+    jobs["quilt"] = lambda: quilt(512)
     jobs["rumple"] = lambda: creases(512)
     total = 0
     for name, make in jobs.items():

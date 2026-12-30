@@ -186,7 +186,8 @@ def build_shape_basis(mh: MHData, measurer_factory) -> ShapeBasis:
         return (f + m) / 2.0, (m - f) / 2.0
 
     heavy, heavy_x = (_relax_delta(mh, d) for d in gendered({"weight": 1.0}))
-    thin, thin_x = gendered({"weight": 0.0})
+    # The thinnest body has the opposite fault: every joint and hip bone cut sharp.
+    thin, thin_x = (_relax_delta(mh, d) for d in gendered({"weight": 0.0}))
     toned, toned_x = gendered({"muscle": 1.0})
     soft, soft_x = gendered({"muscle": 0.0})
     tall, tall_x = gendered({"height": 1.0})

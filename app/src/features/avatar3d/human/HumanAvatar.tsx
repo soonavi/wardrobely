@@ -10,7 +10,7 @@
  * avatar instead and reports why. A character made of capsules is a worse
  * avatar; a blank canvas is a broken screen.
  */
-import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import React, { Suspense, useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 
 import type { Customization } from "../../creator/customization";
@@ -28,6 +28,7 @@ import { HumanRig } from "./humanRig";
 import { resolveShapeWeights } from "./humanShape";
 import { useGarmentPhotos } from "./useGarmentPhotos";
 import { useHumanTextures } from "./useHumanTextures";
+import { restQualityWatch } from "./useStudioQuality";
 
 export interface HumanAvatarProps {
   customization: Customization;
@@ -65,10 +66,13 @@ function HumanMesh({ customization, equipped, animate = true, measurements, onRe
 
   useEffect(() => () => rig.dispose(), [rig]);
 
-  const look = useMemo(
+  // Refitting the clothes takes longer than a slider takes to send its next
+  // step: deferred, the steps in between are skipped instead of queueing up.
+  const wanted = useMemo(
     () => buildHumanLook(customization, equipped, measurements),
     [customization, equipped, measurements]
   );
+  const look = useDeferredValue(wanted);
 
   const photos = useGarmentPhotos(look.garments.flatMap((g) => g.photoUrl ?? []));
 
@@ -80,6 +84,7 @@ function HumanMesh({ customization, equipped, animate = true, measurements, onRe
   // Layout effect: the look must be on the rig before the first frame draws,
   // or the avatar flashes the asset's neutral body in the base layer.
   useLayoutEffect(() => {
+    restQualityWatch();
     const { missing, unknownTargets } = applyHumanLook(rig, look, photos, textures ?? undefined);
     if (__DEV__ && (missing.length || unknownTargets.length)) {
       console.warn("[HumanAvatar] asset is missing", { parts: missing, targets: unknownTargets });

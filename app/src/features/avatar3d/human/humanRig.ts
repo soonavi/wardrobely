@@ -36,10 +36,10 @@ import * as THREE from "three";
 
 import { drapeOverShoes, stiffen, tuckIntoBoots } from "./shoeFit";
 import { BAG_SIZE, layHairOver, liftOverCloth, pressUnderCrown, type Crown, type FitGroup, type Layer } from "./accessoryFit";
-import { bucketSkin, clearSkin, closeSeams, findSkin, skinLayer, skinMesh, type SkinContact, type Seams, type SkinCut, type SkinMesh } from "./clothFit";
+import { calmSleeves, bucketSkin, clearSkin, closeSeams, findSkin, skinLayer, skinMesh, type SkinContact, type Seams, type SkinCut, type SkinMesh } from "./clothFit";
 
 import { STANCE_POSE } from "./humanPose";
-import { clearLegs, evenOut } from "./skirtFit";
+import { clearLegs, evenOut, hangStraight } from "./skirtFit";
 import type { GarmentRest } from "./garmentPhoto";
 import { patchLinks, relaxPatch, type Patch } from "./relaxPatch";
 
@@ -160,12 +160,12 @@ function triangleFrame(p: Float32Array, a: number, b: number, c: number, f: Floa
  * normal, so a UV seam (where one surface point is two vertices) does not show
  * up as a lighting seam.
  */
-export function recomputeNormals(geometry: THREE.BufferGeometry, weld: ArrayLike<number> | null): void {
+export function recomputeNormals(geometry: THREE.BufferGeometry, weld: ArrayLike<number> | null, whole?: ArrayLike<number> | null): void {
   const pos = geometry.getAttribute("position") as THREE.BufferAttribute;
-  const index = geometry.getIndex();
-  if (!index) return;
   const p = pos.array as Float32Array;
-  const idx = index.array as ArrayLike<number>;
+  // What is covered is left out of the index, but may be uncovered without a refit.
+  const idx = whole?.length ? whole : geometry.getIndex()?.array;
+  if (!idx) return;
   const n = pos.count;
   let groups = n;
   if (weld) {
@@ -505,6 +505,7 @@ export class HumanRig {
    * contract drift instead of silently rendering the neutral body.
    */
   setShape(weights: ShapeWeights): { unknown: string[] } {
+    this.wearing = null;
     const unknown: string[] = [];
     const active: [SparseTarget, number, TargetInfo | undefined][] = [];
     const clean: ShapeWeights = {};
@@ -543,7 +544,7 @@ export class HumanRig {
       }
       pos.needsUpdate = true;
       if (part.mesh.visible || this.partInfo.get(part.mesh.name)?.visible !== false) {
-        recomputeNormals(g, part.mhid);
+        recomputeNormals(g, part.mhid, g === this.bodyMesh?.geometry ? this.bodyIndex0 : null);
       }
     }
 
@@ -584,6 +585,10 @@ export class HumanRig {
       arr[k + 1] = wa * p[a + 1] + wb * p[b + 1] + wc * p[c + 1] + lx * f[1] + ly * f[4] + lz * f[7];
       arr[k + 2] = wa * p[a + 2] + wb * p[b + 2] + wc * p[c + 2] + lx * f[2] + ly * f[5] + lz * f[8];
     }
+    if (this.partInfo.get(mesh.name)?.slot === "outer") {
+      const armpit = this.joints0[Math.max(this.manifest.joints.indexOf("upperarm_l"), 0) * 3 + 1] - 0.13;
+      hangStraight(arr, this.sleeves(part), this.torsoZ(), armpit);
+    }
     if (this.partInfo.get(mesh.name)?.hangs) {
       const thigh = Math.max(this.manifest.joints.indexOf("thigh_l"), 0) * 3 + 1;
       evenOut(arr, this.restOf(part), this.torsoZ(), this.joints0[thigh] + 0.02);
@@ -598,8 +603,9 @@ export class HumanRig {
     const stiff = this.partInfo.get(mesh.name)?.stiff as [number, number] | undefined;
     if (stiff) stiffen(arr, part.rest.array as Float32Array, local, stiff[0], stiff[1]);
     pos.needsUpdate = true;
-    recomputeNormals(mesh.geometry, part.weld);
+    recomputeNormals(mesh.geometry, part.weld, part.index0);
     part.stale = false;
+    part.fitted = false;
   }
 
   private keepOffSkin(part: SurfacePart, cloth: Float32Array): void {
@@ -615,7 +621,13 @@ export class HumanRig {
       // Outer layers stand further off, so that two pressed to the skin stay in order.
       part.contact = findSkin(part.rest.array as Float32Array, (v) => part.ids[v * 3], cut, mesh, 0.003 + 0.0015 * Number(info.layer ?? 0));
     }
-    clearSkin(cloth, part.index0, (this.skinNow ??= skinLayer(this.basis, mesh)), mesh, part.contact, part.seams);
+    // A heavy arm swells between the points of a sleeve: stand further off it.
+    const heavy = Math.min(Math.max(this.weights.Heavy ?? 0, 0), 2.5);
+    const sleeve = heavy > 0.5 ? this.sleeves(part) : null;
+    if (sleeve && !info.hangs) calmSleeves(cloth, part.index0, part.seams?.first ?? null, sleeve, Math.round(16 * heavy));
+    const swell = info.slot === "outer" ? 0.0022 : 0.0008;
+    const contact = sleeve ? { under: part.contact.under, gap: part.contact.gap.map((g, i) => g + heavy * (sleeve[i] ? 0.0024 : swell)) } : part.contact;
+    clearSkin(cloth, part.index0, (this.skinNow ??= skinLayer(this.basis, mesh)), mesh, contact, part.seams);
   }
 
   private skin: SkinMesh | null = null;
@@ -659,7 +671,7 @@ export class HumanRig {
         for (const [other, part] of shown) {
           if (info(other)?.kind !== "hair" || !pressUnderCrown(at(part), hat, crown, c)) continue;
           part.fitted = true;
-          recomputeNormals(part.mesh.geometry, part.weld);
+          recomputeNormals(part.mesh.geometry, part.weld, part.index0);
         }
       }
 
@@ -677,7 +689,7 @@ export class HumanRig {
       for (const under of lying) if (under.rank < rank(name)) cloth.push(under.at);
       if (liftOverCloth(at(item), this.fitGroups(item, loose, out), cloth)) {
         item.fitted = true;
-        recomputeNormals(item.mesh.geometry, item.weld);
+        recomputeNormals(item.mesh.geometry, item.weld, item.index0);
       }
       lying.push({ rank: rank(name), at: at(item).subarray(loose * 3) });
     }
@@ -692,7 +704,7 @@ export class HumanRig {
       const fall = name === "G_leggings" ? tuckIntoBoots : name === "G_jeans" || name === "G_trousers" ? drapeOverShoes : null;
       if (!fall?.(at(part), at(shoes))) continue;
       part.fitted = true;
-      recomputeNormals(part.mesh.geometry, part.weld);
+      recomputeNormals(part.mesh.geometry, part.weld, part.index0);
     }
   }
 
@@ -719,7 +731,7 @@ export class HumanRig {
       const g = part.mesh.geometry;
       if (!layHairOver(g.getAttribute("position").array as Float32Array, part.index0, layers)) continue;
       part.fitted = true;
-      recomputeNormals(g, part.weld);
+      recomputeNormals(g, part.weld, part.index0);
     }
   }
 
@@ -781,6 +793,19 @@ export class HumanRig {
   /** Sleeves hang beside the body; a strap across it does not lie on them. */
   private withoutSleeves(part: SurfacePart): Float32Array {
     const count = part.rest.count;
+    const sleeve = this.sleeves(part);
+    const p = part.mesh.geometry.getAttribute("position").array as Float32Array;
+    const out = new Float32Array(count * 3);
+    let n = 0;
+    for (let i = 0; i < count; i++) {
+      if (sleeve[i]) continue;
+      out[n++] = p[i * 3]; out[n++] = p[i * 3 + 1]; out[n++] = p[i * 3 + 2];
+    }
+    return out.subarray(0, n);
+  }
+
+  private sleeves(part: SurfacePart): Uint8Array {
+    const count = part.rest.count;
     if (!part.sleeve) {
       part.sleeve = new Uint8Array(count);
       const index = part.mesh.geometry.getAttribute("skinIndex");
@@ -794,14 +819,7 @@ export class HumanRig {
         }
       }
     }
-    const p = part.mesh.geometry.getAttribute("position").array as Float32Array;
-    const out = new Float32Array(count * 3);
-    let n = 0;
-    for (let i = 0; i < count; i++) {
-      if (part.sleeve[i]) continue;
-      out[n++] = p[i * 3]; out[n++] = p[i * 3 + 1]; out[n++] = p[i * 3 + 2];
-    }
-    return out.subarray(0, n);
+    return part.sleeve;
   }
 
   /** The points an accessory hangs from, on the body as it is shaped now. */
@@ -918,7 +936,7 @@ export class HumanRig {
     if (mesh.visible !== visible) {
       if (visible) {
         const part = this.prepareSurfacePart(name);
-        if (part && part.stale) this.rebuildSurfacePart(part);
+        if (part?.stale && !this.reshaping) this.rebuildSurfacePart(part);
       }
       mesh.visible = visible;
     }
@@ -932,6 +950,7 @@ export class HumanRig {
    * the feet are re-grounded on whatever soles are now on.
    */
   setWorn(names: Iterable<string>, optionalKinds: readonly string[] = OPTIONAL_KINDS): { missing: string[] } {
+    this.wearing = null;
     const want = new Set(names);
     const missing: string[] = [];
     for (const name of want) if (!this.parts.has(name)) missing.push(name);
@@ -942,9 +961,40 @@ export class HumanRig {
     }
     this.refreshBodyMask();
     this.dropCovered();
-    this.fitAccessories();
-    this.ground();
+    if (!this.reshaping) {
+      this.fitAccessories();
+      this.ground();
+    }
     return { missing };
+  }
+
+  /** A reshape follows at once, and will refit everything. */
+  private reshaping = false;
+  /** What `wear` last did, while nothing else has touched the rig. */
+  private wearing: { parts: string; shape: string; missing: string[]; unknown: string[] } | null = null;
+
+  /**
+   * Clothes and shape together, doing only what has changed since last time.
+   * Fitting takes a phone a good part of a second, and most changes (a colour,
+   * a photo or an image arriving) need none.
+   */
+  wear(names: readonly string[], open: readonly string[], weights: ShapeWeights): { missing: string[]; unknown: string[] } {
+    const parts = [Array.from(new Set(names)).sort(), Array.from(new Set(open)).sort()].map(String).join("|");
+    const shape = JSON.stringify(Object.entries(weights).sort(([a], [b]) => (a < b ? -1 : 1)));
+    const last = this.wearing;
+    let missing = last?.missing ?? [], unknown = last?.unknown ?? [];
+    if (last?.parts !== parts) {
+      this.openParts = new Set(open);
+      this.reshaping = last?.shape !== shape;
+      try {
+        missing = this.setWorn(names).missing;
+      } finally {
+        this.reshaping = false;
+      }
+    }
+    if (last?.shape !== shape) unknown = this.setShape(weights).unknown;
+    this.wearing = { parts, shape, missing, unknown };
+    return { missing, unknown };
   }
 
   /**

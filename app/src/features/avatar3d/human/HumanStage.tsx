@@ -17,7 +17,7 @@ import { Canvas, useFrame, useThree } from "../r3f";
 import { HumanAvatar } from "./HumanAvatar";
 import type { BodyMeasurements, HumanEquipped } from "./humanLook";
 import { StudioLights } from "./StudioLights";
-import { useStudioCanvas } from "./useStudioQuality";
+import { useStudioCanvas, useStudioQuality } from "./useStudioQuality";
 
 export type StageFraming = "full" | "bust" | "face";
 
@@ -118,13 +118,14 @@ export function HumanStage({
   );
 
   const studioCanvas = useStudioCanvas();
+  const quality = useStudioQuality();
 
   return (
     <View style={[styles.root, { backgroundColor: background }, style]} {...responder.panHandlers}>
       <Canvas
         style={styles.canvas}
         camera={{ position: [0, 0.9, 3.9], fov: 30, near: 0.05, far: 50 }}
-        gl={{ antialias: true, preserveDrawingBuffer: Platform.OS === "web" }}
+        gl={{ antialias: quality !== "low", preserveDrawingBuffer: Platform.OS === "web" }}
         {...studioCanvas}
       >
         <StudioLights background={background} />

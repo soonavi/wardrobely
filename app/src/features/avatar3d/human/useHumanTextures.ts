@@ -5,7 +5,7 @@
  * body itself. Importing r3f first matters: on a phone that is what teaches
  * three's TextureLoader to read bundled files.
  */
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import * as THREE from "three";
 import { Asset } from "expo-asset";
 import { Platform } from "react-native";
@@ -30,6 +30,8 @@ export const HUMAN_TEXTURE_SOURCES: Record<string, number> = {
   cloth_hoodie: require("../../../../assets/avatar/cloth_hoodie.jpg"),
   cloth_jacket: require("../../../../assets/avatar/cloth_jacket.jpg"),
   cloth_coat: require("../../../../assets/avatar/cloth_coat.jpg"),
+  cloth_blazer: require("../../../../assets/avatar/cloth_blazer.jpg"),
+  cloth_bomber: require("../../../../assets/avatar/cloth_bomber.jpg"),
   beard: require("../../../../assets/avatar/beard.jpg"),
   hair_afro01: require("../../../../assets/avatar/hair_afro01.jpg"),
   hair_bob02: require("../../../../assets/avatar/hair_bob02.jpg"),
@@ -46,6 +48,7 @@ export const HUMAN_TEXTURE_SOURCES: Record<string, number> = {
   shoe_sneakers: require("../../../../assets/avatar/shoe_sneakers.jpg"),
   shoe_boots: require("../../../../assets/avatar/shoe_boots.jpg"),
   shoe_flats: require("../../../../assets/avatar/shoe_flats.jpg"),
+  shoe_plain: require("../../../../assets/avatar/shoe_plain.jpg"),
   fabric_canvas: require("../../../../assets/avatar/fabric_canvas.jpg"),
   fabric_chunky: require("../../../../assets/avatar/fabric_chunky.jpg"),
   fabric_corduroy: require("../../../../assets/avatar/fabric_corduroy.jpg"),
@@ -60,6 +63,7 @@ export const HUMAN_TEXTURE_SOURCES: Record<string, number> = {
   fabric_nylon: require("../../../../assets/avatar/fabric_nylon.jpg"),
   fabric_pique: require("../../../../assets/avatar/fabric_pique.jpg"),
   fabric_poplin: require("../../../../assets/avatar/fabric_poplin.jpg"),
+  fabric_quilt: require("../../../../assets/avatar/fabric_quilt.jpg"),
   fabric_rib: require("../../../../assets/avatar/fabric_rib.jpg"),
   fabric_rumple: require("../../../../assets/avatar/fabric_rumple.jpg"),
   fabric_satin: require("../../../../assets/avatar/fabric_satin.jpg"),
@@ -72,6 +76,35 @@ export const HUMAN_TEXTURE_SOURCES: Record<string, number> = {
 };
 
 const loaded = new Map<string, Promise<THREE.Texture | null>>();
+
+/** How many avatars on screen are using each image, and those nobody is, longest unused first. */
+const users = new Map<string, number>();
+const idle = new Set<string>();
+/** Unused images kept in case they are wanted again: about one more outfit. */
+const KEEP_IDLE = 8;
+/** A wardrobe has dozens of cloths; everybody has a skin and hair. */
+const GARMENT_IMAGE = /^(cloth|fabric|shoe)_/;
+
+function hold(names: readonly string[]): void {
+  for (const name of names) {
+    users.set(name, (users.get(name) ?? 0) + 1);
+    idle.delete(name);
+  }
+}
+
+function release(names: readonly string[]): void {
+  for (const name of names) {
+    const left = (users.get(name) ?? 1) - 1;
+    users.set(name, left);
+    if (left <= 0 && GARMENT_IMAGE.test(name)) idle.add(name);
+  }
+  for (const name of Array.from(idle).slice(0, Math.max(idle.size - KEEP_IDLE, 0))) {
+    idle.delete(name);
+    const image = loaded.get(name);
+    loaded.delete(name);
+    void image?.then((texture) => texture?.dispose());
+  }
+}
 
 function load(name: string): Promise<THREE.Texture | null> {
   const known = loaded.get(name);
@@ -98,8 +131,6 @@ function load(name: string): Promise<THREE.Texture | null> {
   return result;
 }
 
-const NONE: HumanTextures = new Map();
-
 /**
  * Null until the first set has settled, so an avatar appears finished rather
  * than changing skin in front of the user. Later changes (a new hairstyle)
@@ -108,20 +139,29 @@ const NONE: HumanTextures = new Map();
 export function useHumanTextures(names: readonly string[]): HumanTextures | null {
   const [textures, setTextures] = useState<HumanTextures | null>(null);
   const key = Array.from(new Set(names)).sort().join(" ");
+  // What is on screen stays held until its replacement is.
+  const shown = useRef<string[]>([]);
   useEffect(() => {
     let live = true;
-    const wanted = key.split(" ");
+    const wanted = key.split(" ").filter(Boolean);
+    hold(wanted);
     void Promise.all(wanted.map(load)).then((all) => {
       if (!live) return;
-      setTextures((prev) => {
-        const next = new Map(prev ?? NONE);
-        all.forEach((texture, i) => texture && next.set(wanted[i], texture));
-        return next;
-      });
+      const next = new Map<string, THREE.Texture>();
+      all.forEach((texture, i) => texture && next.set(wanted[i], texture));
+      setTextures(next);
+      const before = shown.current;
+      shown.current = wanted;
+      release(before);
     });
     return () => {
       live = false;
+      if (shown.current !== wanted) release(wanted);
     };
   }, [key]);
+  useEffect(() => () => {
+    release(shown.current);
+    shown.current = [];
+  }, []);
   return textures;
 }

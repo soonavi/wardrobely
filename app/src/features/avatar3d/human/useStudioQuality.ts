@@ -1,5 +1,5 @@
 /** The quality tier this device has settled on, shared by every screen until the app restarts. */
-import { useMemo, useSyncExternalStore } from "react";
+import { useMemo, useRef, useSyncExternalStore } from "react";
 import { Platform } from "react-native";
 
 import { useFrame } from "../r3f";
@@ -38,10 +38,26 @@ export function useStudioCanvas(): { shadows: "soft"; dpr?: [number, number] } {
   );
 }
 
+let edits = 0;
+
+/**
+ * Call when the figure has just been refitted. The frames around it are slow
+ * because the app was busy, on any phone, and must not cost it its shadows.
+ */
+export function restQualityWatch(): void {
+  edits++;
+}
+
 /** Steps down a tier when the device cannot keep up. */
 export function useQualityWatch(): void {
   const slow = useMemo(createFrameWatch, []);
+  const seen = useRef(edits);
   useFrame((_state, delta) => {
+    if (seen.current !== edits) {
+      seen.current = edits;
+      slow.rest();
+      return;
+    }
     if (!slow(delta) || read() === "low") return;
     current = lowerTier(read());
     for (const listener of Array.from(listeners)) listener();

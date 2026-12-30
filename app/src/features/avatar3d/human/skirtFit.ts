@@ -14,8 +14,9 @@ const TURNS = 72;
 const ROOM = 0.004;
 /** Cloth this far inside is not poked through but folded in between the legs. */
 const DEEP = 0.09;
-/** How much of what is let out at one height is still let out a row lower. */
+/** How much of what is let out at one height is still let out a row lower, and a row higher. */
 const FALL = 0.94;
+const CLIMB = 0.8;
 
 const turnOf = (x: number, z: number) => ((Math.atan2(x, z) / (2 * Math.PI)) * TURNS + TURNS) % TURNS;
 
@@ -147,6 +148,8 @@ export function clearLegs(cloth: Float32Array, legs: Float32Array, stand: Standi
     for (let dr = -4; dr <= 4; dr++) for (let dt = -4; dt <= 4; dt++) raise(short, r + dr, t + dt, need);
   }
   if (!any) return false;
+  // And up: cloth let out at the thigh slopes there from the waist, it does not step.
+  for (let r = 1; r < rows; r++) for (let t = 0; t < TURNS; t++) raise(short, r, t, short[(r - 1) * TURNS + t] * CLIMB);
   for (let r = rows - 2; r >= 0; r--) for (let t = 0; t < TURNS; t++) raise(short, r, t, short[(r + 1) * TURNS + t] * FALL);
   short = soften(short, rows, 9);
   for (let i = 0; i < cloth.length; i += 3) {
@@ -156,10 +159,54 @@ export function clearLegs(cloth: Float32Array, legs: Float32Array, stand: Standi
     const row = Math.max((cloth[i + 1] - low) / RISE, 0);
     if (row > rows - 1 || far < 1e-6) continue;
     // Over the hip the cloth is held by its waist, and a top hangs over it.
-    const free = Math.min(Math.max((top - 0.04 - cloth[i + 1]) / 0.08, 0), 1);
+    const free = Math.min(Math.max((top + 0.02 - cloth[i + 1]) / 0.14, 0), 1);
     const out = (sample(short, rows, row, turnOf(x, z)) * free) / far;
     cloth[i] += x * out;
     cloth[i + 2] += z * out;
   }
   return true;
+}
+
+/** How much of its width a coat keeps a row further down. */
+const KEEP = 0.995;
+
+/**
+ * Let a coat or jacket fall from the widest thing above it. Bound to the body it
+ * follows a back into every hollow and out over every roll; heavy cloth spans
+ * them. `sleeve` marks what is left alone. In front it opens, and follows more.
+ */
+export function hangStraight(cloth: Float32Array, sleeve: Uint8Array, centreZ: number, top: number): void {
+  let low = Infinity;
+  for (let i = 0; i < sleeve.length; i++) if (!sleeve[i] && cloth[i * 3 + 1] < low) low = cloth[i * 3 + 1];
+  const rows = Math.ceil((top - low) / RISE) + 2;
+  if (!(rows > 3)) return;
+  const reach = new Float32Array(rows * TURNS);
+  const each = (visit: (k: number, x: number, z: number, far: number, row: number, turn: number) => void) => {
+    for (let i = 0; i < sleeve.length; i++) {
+      const k = i * 3, row = (cloth[k + 1] - low) / RISE;
+      if (sleeve[i] || row > rows - 1) continue;
+      const x = cloth[k], z = cloth[k + 2] - centreZ;
+      visit(k, x, z, Math.hypot(x, z), row, turnOf(x, z));
+    }
+  };
+  each((_k, _x, _z, far, row, turn) => {
+    for (let dr = 0; dr <= 1; dr++) for (let dt = -1; dt <= 2; dt++) {
+      const c = Math.min(Math.floor(row) + dr, rows - 1) * TURNS + ((Math.floor(turn) + dt + TURNS) % TURNS);
+      if (far > reach[c]) reach[c] = far;
+    }
+  });
+  const fall = reach.slice();
+  for (let r = rows - 2; r >= 0; r--) for (let t = 0; t < TURNS; t++) {
+    const above = fall[(r + 1) * TURNS + t] * KEEP;
+    if (above > fall[r * TURNS + t]) fall[r * TURNS + t] = above;
+  }
+  let out: Float32Array = fall.map((v, i) => (reach[i] > 0 ? v - reach[i] : 0));
+  out = soften(out, rows, 5);
+  each((k, x, z, far, row, turn) => {
+    if (far < 1e-6) return;
+    const front = Math.min(Math.max((z / far - 0.1) / 0.5, 0), 1);
+    const by = (sample(out, rows, row, turn) * (1 - 0.75 * front)) / far;
+    cloth[k] += x * by;
+    cloth[k + 2] += z * by;
+  });
 }

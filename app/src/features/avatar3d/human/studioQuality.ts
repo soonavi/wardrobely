@@ -52,12 +52,18 @@ const STALL = 0.3;
  * Feed it every frame's length in seconds; it answers true when the device has
  * been too slow for two windows running, then waits before judging again.
  */
-export function createFrameWatch(): (delta: number) => boolean {
+export function createFrameWatch(): ((delta: number) => boolean) & { rest: () => void } {
   let settle = SETTLE_SECONDS;
   let slowWindows = 0;
   let elapsed = 0;
   let frames: number[] = [];
-  return (rawDelta) => {
+  /** Whatever comes next is work being done, not the frame rate: start again after it. */
+  const rest = () => {
+    settle = SETTLE_SECONDS;
+    slowWindows = elapsed = 0;
+    frames = [];
+  };
+  return Object.assign((rawDelta: number) => {
     const delta = Math.min(rawDelta, STALL);
     if (settle > 0) {
       settle -= delta;
@@ -75,5 +81,5 @@ export function createFrameWatch(): (delta: number) => boolean {
     slowWindows = 0;
     settle = SETTLE_SECONDS;
     return true;
-  };
+  }, { rest });
 }

@@ -8,7 +8,7 @@
  * far off it is into near, middling and far, and each is blurred by its own
  * width. Being plain averages, those never jump, which the usual method (guess
  * one width per pixel, then blur by it) does, in blotches. 36 reads of the map
- * per light, against 25 for the filter it replaces.
+ * per light, or 16 of a small one, against 25 for the filter it replaces.
  *
  * Every pixel reads the same pattern of points. The usual trick, turning it a
  * different way on each, trades faint bands for dots, and dots are what shows
@@ -27,7 +27,9 @@ const START = "#elif defined( SHADOWMAP_TYPE_PCF_SOFT )";
 const END = "#elif defined( SHADOWMAP_TYPE_VSM )";
 const MARK = "selvSoftShadow";
 
+/** Reads per light: on the large shadow map, and on the smaller one of the middle tier. */
 const TAPS = 36;
+const FEWER_TAPS = 16;
 
 /** Steepest surface allowed for, in depth per map width; beyond it the light only grazes anyway. */
 const MAX_SLOPE = 3;
@@ -51,16 +53,16 @@ const COVERED_SHINE = 0.15;
 const PROUD = 0.05;
 /** And more, per unit of slope: a normal that is slightly off matters most where light grazes. */
 const PROUD_GRAZED = 0.1;
-/** Gap, in map depth, at which something shades fully: about 12 mm. */
-const FADE_DEPTH = 0.0014;
+/** Gap, in map depth, at which something shades fully: about 25 mm. Shorter, and the map's own steps show on a neck. */
+const FADE_DEPTH = 0.0028;
 
-const radiusOf = (i: number) => (i + 0.5) / TAPS;
 /** What a full set of readings adds up to, for each width. */
-const TOTALS = WIDTHS.map((w) => {
+const totals = (taps: number) => WIDTHS.map((w) => {
   let sum = 0;
-  for (let i = 0; i < TAPS; i++) sum += radiusOf(i) * Math.max(0, 1 - (radiusOf(i) / w) ** 2);
+  for (let i = 0; i < taps; i++) sum += ((i + 0.5) / taps) * Math.max(0, 1 - ((i + 0.5) / taps / w) ** 2);
   return sum;
 });
+const shares = (taps: number) => glVec3(totals(taps).map((t) => 1 / t));
 const glVec3 = (v: number[]) => `vec3( ${v.map((x) => x.toFixed(5)).join(", ")} )`;
 
 const glVec2 = (v: number[]) => `vec2( ${v.map((x) => x.toFixed(5)).join(", ")} )`;
@@ -79,9 +81,9 @@ const FUNCTIONS = /* glsl */ `
 		return mix( ${TURNED_AWAY.toFixed(2)}, shadow, smoothstep( 0.0, 0.45, - selvFacing.z * ${(CAST_SHADOW.far - CAST_SHADOW.near).toFixed(2)} ) );
 	}
 	// A spiral, closer set toward the middle, where shadows of near things are decided.
-	vec2 selvDisk( int i ) {
+	vec2 selvDisk( int i, float taps ) {
 		float a = float( i ) * 2.39996323;
-		return vec2( cos( a ), sin( a ) ) * ( float( i ) + 0.5 ) / ${TAPS}.0;
+		return vec2( cos( a ), sin( a ) ) * ( float( i ) + 0.5 ) / taps;
 	}
 	float selvSoftShadow( sampler2D map, vec2 size, float spread, vec3 coord ) {
 		// Neighbouring pixels off the map would make nonsense of the slope below.
@@ -98,9 +100,10 @@ const FUNCTIONS = /* glsl */ `
 		float reach = max( spread * ${REACH.toFixed(3)}, 4.0 / size.x );
 		float proud = reach * ( ${PROUD.toFixed(2)} + ${PROUD_GRAZED.toFixed(2)} * length( slope ) );
 		vec3 shade = vec3( 0.0 );
-		for ( int i = 0; i < ${TAPS}; i ++ ) {
-			vec2 at = selvDisk( i ) * reach;
-			float r = ( float( i ) + 0.5 ) / ${TAPS}.0;
+		int taps = size.x > 1500.0 ? ${TAPS} : ${FEWER_TAPS};
+		for ( int i = 0; i < taps; i ++ ) {
+			vec2 at = selvDisk( i, float( taps ) ) * reach;
+			float r = ( float( i ) + 0.5 ) / float( taps );
 			// Folds a little proud of the surface round them do not count: only what stands out by a steep enough angle.
 			float gap = coord.z + dot( at, slope ) - r * proud - unpackRGBAToDepth( texture2D( map, coord.xy + at ) );
 			// Near, middling or far; the three always add up to one.
@@ -112,7 +115,7 @@ const FUNCTIONS = /* glsl */ `
 			// Less toward the rim, so that nothing comes into view with a step.
 			shade += kind * r * max( vec3( 0.0 ), 1.0 - r * r * ${glVec3(WIDTHS.map((w) => 1 / w ** 2))} );
 		}
-		return 1.0 - clamp( dot( shade, ${glVec3(TOTALS.map((t) => 1 / t))} ), 0.0, 1.0 );
+		return 1.0 - clamp( dot( shade, taps == ${TAPS} ? ${shares(TAPS)} : ${shares(FEWER_TAPS)} ), 0.0, 1.0 );
 	}
 `;
 
