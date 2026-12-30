@@ -51,8 +51,8 @@ export function denimWearAt(p: Vec3, leg: LegJoints): number {
   const behind = Math.min(1, Math.max(0, -z / 0.07));
   const thigh = knee[1] + (hip[1] - knee[1]) * 0.6;
   return Math.max(
-    ahead * bump(x, 0.06) * bump(p[1] - thigh, 0.17),
-    0.8 * ahead * bump(x, 0.055) * bump(p[1] - knee[1], 0.09),
+    ahead * bump(x, 0.065) * bump(p[1] - thigh, 0.21),
+    0.75 * ahead * bump(x, 0.06) * bump(p[1] - knee[1], 0.13),
     0.65 * behind * bump(Math.abs(p[0]) - 0.085, 0.06) * bump(p[1] - hip[1], 0.09)
   );
 }
@@ -128,9 +128,13 @@ const DYE = `
   layAll();
   if (uDenim > 0.5) {
     // Indigo sits on the surface: it rubs off where cloth is rubbed, and never reached the cross threads.
-    float pale = clamp(uDye.w * vGrain.y * (0.75 + 0.8 * clothBlotch) + 0.1 * uDye.w, 0.0, 0.75);
+    float pale = clamp(uDye.w * (vGrain.y * (0.92 + 0.35 * clothBlotch) + 0.1), 0.0, 0.8);
     float thread = smoothstep(0.12, 0.75, clothLight) * (0.30 + 0.3 * pale);
-    diffuseColor.rgb = mix(diffuseColor.rgb * 0.94, uWeft, clamp(pale * 0.62 + thread, 0.0, 0.9));
+    // Black and dark dyes fade towards themselves; a pale cloth has no paler thread to show.
+    float depth = dot(diffuseColor.rgb, vec3(0.2126, 0.7152, 0.0722));
+    vec3 under = mix(max(uWeft, diffuseColor.rgb), diffuseColor.rgb, smoothstep(0.35, 0.7, depth));
+    under = mix(diffuseColor.rgb, under, 0.45 + 0.55 * smoothstep(0.01, 0.09, depth));
+    diffuseColor.rgb = mix(diffuseColor.rgb * 0.94, under, clamp(pale * 0.5 + thread, 0.0, 0.85));
   }
   diffuseColor.rgb *= max(0.0, 1.0 + uDye.x * clothLight) * (1.0 + uDye.y * clothBlotch);
 }
