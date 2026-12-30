@@ -9,6 +9,7 @@
 import * as THREE from "three";
 
 import { analyzePhoto, fitPhotoToMesh, openFrontDistance, type PhotoAnalysis, type PhotoPlan } from "./garmentPhoto";
+import { patchMaterial } from "./garmentDetail";
 import type { HumanRig } from "./humanRig";
 
 const SIZE = 96;
@@ -102,8 +103,7 @@ function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
     uOpen: { value: 0 },
   };
   material.userData.photo = uniforms;
-  material.onBeforeCompile = (shader) => {
-    Object.assign(shader.uniforms, uniforms);
+  patchMaterial(material, KEY, () => uniforms, (shader) => {
     shader.vertexShader = shader.vertexShader
       .replace("#include <common>", `#include <common>
         attribute vec2 aPhotoUv; attribute vec2 aSleeveUv; attribute vec3 aPhotoMix; attribute float aOpen; varying float vOpen;
@@ -127,9 +127,7 @@ function photoUniforms(material: THREE.MeshStandardMaterial): PhotoUniforms {
           vec3 arms = mix(uSleeve, cloth.rgb, cloth.a * uAllOver);
           diffuseColor.rgb = mix(trunk, arms, smoothstep(0.4, 0.6, vPhotoMix.x));
         }`);
-  };
-  material.customProgramCacheKey = () => KEY;
-  material.needsUpdate = true;
+  });
   return uniforms;
 }
 

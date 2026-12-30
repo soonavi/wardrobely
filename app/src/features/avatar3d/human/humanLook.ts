@@ -10,6 +10,7 @@ import * as THREE from "three";
 
 import type { Customization } from "../../creator/customization";
 import type { EquippedGarments, GarmentVisual } from "../CharacterAvatar";
+import { applyGarmentDetail } from "./garmentDetail";
 import { planPhoto } from "./garmentPhoto";
 import { applyGarmentPhoto, clearGarmentPhoto, setGarmentOpen } from "./garmentPhotoGpu";
 import { pickGarmentTemplate, templatePartName, TEMPLATE_INFO, type GarmentTemplateId } from "./garmentTemplates";
@@ -194,6 +195,7 @@ export function applyHumanLook(rig: HumanRig, look: HumanLook, photos?: GarmentP
     if (!photo || !plan || !applyGarmentPhoto(rig, g.part, photo.texture, photo.analysis, plan)) clearGarmentPhoto(mesh);
     setGarmentOpen(rig, g.part, g.open ?? false);
   }
+  applyGarmentDetail(rig, textures);
   for (const mesh of rig.parts.values()) {
     mesh.castShadow = mesh.visible;
     mesh.receiveShadow = false;
