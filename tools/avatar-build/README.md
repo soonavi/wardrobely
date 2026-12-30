@@ -151,6 +151,10 @@ any cloth a body shape has sunk (`human/clothFit.ts`). The afro is grown here
 (`proxies.afro`) from the source's outer shell plus small cards of coils that
 `textures.coils` draws into its image.
 
+**Age** has two halves: the slider's morph targets move the face, and
+`skin_age.jpg` (`textures.ageing`) draws the lines. That image holds only how
+an old face differs in brightness from a young one, so it works on every tone.
+
 ## Layout
 
 ```
