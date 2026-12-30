@@ -38,7 +38,7 @@ optionally, two numbers. That is a product decision as much as a privacy one
 | First screen for a new user | 2D SVG bust | Live 3D character in the creator |
 | Body | 5 fixed presets | Presets + 8 sliders; profile height/weight solved onto the mesh |
 | Garments on the avatar | Tinted primitives | 22 fitted templates chosen from category + name, over a base layer |
-| Hair / brows / beard / glasses | Sphere caps and boxes | 12 hairstyles (strand images), 4 brows, lashes, painted beards, glasses, earrings |
+| Hair / brows / beard / glasses | Sphere caps and boxes | 12 hairstyles (strand images), 4 brows, lashes, 4 beards (strands), glasses, earrings |
 | Face | 5 outlines, 4 eye shapes | Those plus 12 starting faces and 35 sliders, set by eye: still no photo |
 | Skin and eyes | Flat colour | Photographed skin tinted to the chosen tone, photographed iris |
 | Web | Could not build | Builds and runs (`react-native-web` added) |

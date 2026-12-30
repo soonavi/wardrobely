@@ -94,7 +94,8 @@ describe("selv-human.glb (the file)", () => {
   it("has a part for every option the character creator offers", () => {
     for (const { id } of HAIR_STYLES) if (id !== "bald" && id !== "buzz") expect(nodeNames).toContain(`Hair_${id}`);
     for (const { id } of EYEBROW_STYLES) expect(nodeNames).toContain(`Brows_${id}`);
-    // Buzz cuts and beards are painted on the skin rather than modelled.
+    for (const { id } of FACIAL_HAIR_STYLES) if (id !== "none") expect(nodeNames).toContain(`Beard_${id}`);
+    // Buzz cuts are painted on the skin rather than modelled; beards are too until their picture loads.
     const painted = (c: Partial<typeof DEFAULT_CUSTOMIZATION>) => surfaceFor({ ...DEFAULT_CUSTOMIZATION, ...c });
     expect(painted({ hairStyle: "buzz" }).scalp).toBeGreaterThan(painted({ hairStyle: "bald" }).scalp);
     for (const { id } of FACIAL_HAIR_STYLES) {

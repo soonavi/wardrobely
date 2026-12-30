@@ -47,8 +47,7 @@ const HAIR_PARTS = new Set([
   "short", "sidePart", "bob", "longStraight", "wavy", "curly", "afro", "ponytail", "bun", "braids",
 ]);
 const BROW_PARTS = new Set(["natural", "arched", "straight", "bold"]);
-// Stubble too.
-const BEARD_PARTS = new Set<string>();
+const BEARD_PARTS = new Set(["stubble", "mustache", "goatee", "full"]);
 const FACES = new Set<FaceShapeId>(["oval", "round", "square", "heart", "long"]);
 const EYES = new Set<EyeShapeId>(["almond", "round", "hooded", "upturned"]);
 

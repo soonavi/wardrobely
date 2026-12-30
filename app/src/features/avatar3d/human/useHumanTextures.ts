@@ -29,6 +29,7 @@ export const HUMAN_TEXTURE_SOURCES: Record<string, number> = {
   cloth_hoodie: require("../../../../assets/avatar/cloth_hoodie.jpg"),
   cloth_jacket: require("../../../../assets/avatar/cloth_jacket.jpg"),
   cloth_coat: require("../../../../assets/avatar/cloth_coat.jpg"),
+  beard: require("../../../../assets/avatar/beard.jpg"),
   hair_afro01: require("../../../../assets/avatar/hair_afro01.jpg"),
   hair_bob02: require("../../../../assets/avatar/hair_bob02.jpg"),
   hair_braid01: require("../../../../assets/avatar/hair_braid01.jpg"),

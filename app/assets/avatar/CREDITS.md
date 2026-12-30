@@ -83,3 +83,10 @@ Everything here is CC0 1.0 or made for Selv. Add a row in the same commit as a f
 | `fabric_pique.jpg` | cloth relief | https://polyhaven.com/a/waffle_pique_cotton | CC0 1.0 | slopes and brightness only, colour and broad blotches removed, made to tile |
 | `fabric_chunky.jpg`, `fabric_rib.jpg` | knitted stitches | drawn by `tools/fabric-maps/build.py` | Selv's own | |
 | `fabric_rumple.jpg` | creases | simulated by `tools/fabric-maps/wrinkles.py` | Selv's own | |
+
+# Avatar assets
+
+| File | Source | Licence |
+|---|---|---|
+| `beard.jpg` | Drawn by `tools/avatar-build/selv_avatar/beard_texture.py`; no picture goes in | Original |
+| Everything else here | MakeHuman base mesh and system assets; see `tools/avatar-build/README.md` | CC0 1.0 |
