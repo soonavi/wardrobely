@@ -36,6 +36,8 @@ import * as THREE from "three";
 
 import { BAG_SIZE, layHairOver, liftOverCloth, pressUnderCrown, type Crown, type FitGroup, type Layer } from "./accessoryFit";
 
+import { STANCE_POSE } from "./humanPose";
+import { clearLegs, evenOut } from "./skirtFit";
 import type { GarmentRest } from "./garmentPhoto";
 
 export type TargetInfo = {
@@ -567,6 +569,14 @@ export class HumanRig {
       arr[k + 1] = wa * p[a + 1] + wb * p[b + 1] + wc * p[c + 1] + lx * f[1] + ly * f[4] + lz * f[7];
       arr[k + 2] = wa * p[a + 2] + wb * p[b + 2] + wc * p[c + 2] + lx * f[2] + ly * f[5] + lz * f[8];
     }
+    if (this.partInfo.get(mesh.name)?.hangs) {
+      const thigh = Math.max(this.manifest.joints.indexOf("thigh_l"), 0) * 3 + 1;
+      evenOut(arr, this.restOf(part), this.torsoZ(), this.joints0[thigh] + 0.02);
+      const legs = this.legPoints();
+      let hip = -Infinity;
+      for (let i = 1; i < legs.length; i += 3) hip = Math.max(hip, legs[i]);
+      clearLegs(arr, legs, { hip, tilt: Math.abs(STANCE_POSE.thigh_l[2]) });
+    }
     pos.needsUpdate = true;
     recomputeNormals(mesh.geometry, part.weld);
     part.stale = false;
@@ -658,6 +668,33 @@ export class HumanRig {
   }
 
   private shoulders: number[] | null = null;
+  private legs: number[] | null = null;
+
+  private restOf(part: SurfacePart): Float32Array {
+    const out = new Float32Array(part.rest.count * 3);
+    for (let i = 0; i < part.rest.count; i++) {
+      out[i * 3] = part.rest.getX(i); out[i * 3 + 1] = part.rest.getY(i); out[i * 3 + 2] = part.rest.getZ(i);
+    }
+    return out;
+  }
+
+  /** The skin of both legs, as the body is shaped now. */
+  private legPoints(): Float32Array {
+    if (!this.bodyMesh) return new Float32Array(0);
+    const { geometry } = this.bodyMesh;
+    if (!this.legs) {
+      const index = geometry.getAttribute("skinIndex");
+      const weight = geometry.getAttribute("skinWeight");
+      const isLeg = this.bones.map((b) => /^(thigh|calf)/.test(b.name));
+      this.legs = [];
+      for (let i = 0; i < index.count; i++) {
+        let leg = 0;
+        for (let k = 0; k < 4; k++) if (isLeg[index.getComponent(i, k)]) leg += weight.getComponent(i, k);
+        if (leg > 0.5) this.legs.push(i);
+      }
+    }
+    return pick(geometry.getAttribute("position").array as Float32Array, this.legs);
+  }
 
   private belowNeck(mesh: THREE.Mesh): number[] {
     const index = mesh.geometry.getAttribute("skinIndex");

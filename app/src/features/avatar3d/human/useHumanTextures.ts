@@ -27,6 +27,11 @@ export const HUMAN_TEXTURE_SOURCES: Record<string, number> = {
   hair_ponytail01: require("../../../../assets/avatar/hair_ponytail01.jpg"),
   hair_short02: require("../../../../assets/avatar/hair_short02.jpg"),
   hair_short03: require("../../../../assets/avatar/hair_short03.jpg"),
+  cloth_jeans: require("../../../../assets/avatar/cloth_jeans.jpg"),
+  cloth_trousers: require("../../../../assets/avatar/cloth_trousers.jpg"),
+  cloth_leggings: require("../../../../assets/avatar/cloth_leggings.jpg"),
+  cloth_skirt: require("../../../../assets/avatar/cloth_skirt.jpg"),
+  cloth_dress: require("../../../../assets/avatar/cloth_dress.jpg"),
 };
 
 const loaded = new Map<string, Promise<THREE.Texture | null>>();

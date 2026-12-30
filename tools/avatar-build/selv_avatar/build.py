@@ -30,6 +30,7 @@ class Context:
     """Everything a part generator needs: the neutral body and its surfaces."""
 
     def __init__(self, mh: MHData, rig: Rig, basis: ShapeBasis, system: str):
+        self.textures: str | None = None  # where images are written, if this build writes them
         self.system = system  # MakeHuman system assets: skins, hair, brows, lashes, eyes
         self.mh, self.rig, self.basis = mh, rig, basis
         self.P0 = basis.base
@@ -59,6 +60,15 @@ class Context:
         inner = below & (np.abs(c[:, 0]) < 0.25) & ((n[:, 0] * np.sign(c[:, 0]) < -0.35) | (n[:, 1] < -0.3))
         return tris[~inner]
 
+    def hang_tris(self) -> np.ndarray:
+        """What a skirt or dress follows: the tights past the hem of any top, then
+        MakeHuman's skirt surface, which changes shape as one piece where two
+        legs would pull it two ways."""
+        tris = self.drape_tris()
+        skirt = self.group_tris("helper-skirt")
+        hip = 0.482 * self.basis.metrics.stature
+        return np.concatenate([tris[self.P0[tris][:, :, 1].min(axis=1) > hip], skirt[self.P0[skirt][:, :, 1].max(axis=1) < hip + 0.03]])
+
     def surface(self, name: str) -> geom.TriMesh:
         if name not in self._surfaces:
             tris = {
@@ -69,6 +79,7 @@ class Context:
                 "hairguide": lambda: self.group_tris("helper-hair"),
                 "hair": lambda: np.concatenate([self.head_tris(), self.group_tris("helper-hair")]),
                 "drape": self.drape_tris,
+                "hang": self.hang_tris,
                 "eye_l": lambda: self.group_tris("helper-l-eye"),
                 "eye_r": lambda: self.group_tris("helper-r-eye"),
             }[name]()
@@ -269,6 +280,8 @@ def assemble(data_root: str, system: str, out_path: str, textures: str | None = 
     rig = build_rig(mh)
     basis = build_shape_basis(mh, lambda: Measurer(mh, rig.dominant, rig.names))
     ctx = Context(mh, rig, basis, system)
+
+    ctx.textures = textures
 
     glb = GLB()
     # skeleton
