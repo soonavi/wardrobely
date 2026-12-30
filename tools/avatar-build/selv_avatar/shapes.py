@@ -33,6 +33,7 @@ from dataclasses import dataclass, field
 import numpy as np
 
 from . import geom
+from .faces import feature_targets
 from .macro import detail_delta, macro_delta
 from .mhdata import MHData
 
@@ -139,6 +140,19 @@ def _sym(mh: MHData, name: str) -> np.ndarray:
     return detail_delta(mh, name.replace("{s}", "l")) + detail_delta(mh, name.replace("{s}", "r"))
 
 
+def _head_only(mh: MHData, P: np.ndarray, delta: np.ndarray) -> np.ndarray:
+    """The part of a whole-body target that reshapes the head, on the neck it
+    already has: choosing a face must not change anybody's height or build."""
+    neck, head = (P[mh.base.group_verts(f"joint-{j}")].mean(axis=0)[1] for j in ("neck", "head"))
+    t = np.clip((P[:, 1] - neck) / (head - neck), 0.0, 1.0)
+    w = t * t * (3 - 2 * t)
+    ring = np.zeros(len(P), dtype=bool)
+    body = mh.base.group_verts("body")
+    ring[body[np.abs(P[body, 1] - head) < 0.02]] = True
+    shift = delta[ring].mean(axis=0)
+    return (delta - shift) * w[:, None]
+
+
 def resting_expression(mh: MHData) -> np.ndarray:
     """MakeHuman's neutral face reads as a scowl; this is the same face at ease."""
     faces = ("african", "asian", "caucasian")
@@ -227,7 +241,9 @@ def build_shape_basis(mh: MHData, measurer_factory) -> ShapeBasis:
     # -- facial feature families (MakeHuman's three macro face/body bases,
     #    as offsets from their even blend) ---------------------------------
     for label, mix in (("FeatA", (1, 0, 0)), ("FeatB", (0, 1, 0)), ("FeatC", (0, 0, 1))):
-        raw[label] = mac(ethnic=mix) - neutral
+        raw[label] = _head_only(mh, P0, mac(ethnic=mix) - neutral)
+
+    raw.update(feature_targets(mh))
 
     # A cross term that turns out to be all zeros (stature is the same target for
     # both genders) is dead weight in the file and a slot in every shader.

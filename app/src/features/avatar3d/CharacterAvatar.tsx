@@ -716,7 +716,7 @@ type CharacterMaterials = ReturnType<typeof createMaterials>;
  * band + pants for `bottom`, both shoes for `shoes`) so equipping a
  * garment never adds extra materials/draw calls.
  */
-function createMaterials(c: Customization, equipped?: EquippedGarments) {
+function createMaterials(c: PrimitiveLook, equipped?: EquippedGarments) {
   const topColor = equipped?.top?.color ?? NEUTRAL_TOP_COLOR;
   const bottomColor = equipped?.bottom?.color ?? NEUTRAL_BOTTOM_COLOR;
   const shoeColor = equipped?.shoes?.color ?? NEUTRAL_SHOE_COLOR;
@@ -1546,7 +1546,10 @@ function buildNeckAccessory(
  * colour-tinted garment — with no download, no error path and no visual
  * placeholder.
  */
-export function buildCharacterGroup(c: Customization, equipped?: EquippedGarments): THREE.Group {
+/** What this primitive avatar can show; it has no face sliders. */
+type PrimitiveLook = Omit<Customization, "face">;
+
+export function buildCharacterGroup(c: PrimitiveLook, equipped?: EquippedGarments): THREE.Group {
   const root = new THREE.Group();
   root.name = "CharacterAvatar";
 

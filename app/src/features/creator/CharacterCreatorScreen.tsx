@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
+  Image,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -35,6 +36,14 @@ import {
   type FacialHairStyle,
   type SwatchOption,
 } from "./customization";
+import {
+  FACE_SLIDERS,
+  STARTING_FACES,
+  sameFace,
+  setFaceSlider,
+  type FaceGroup,
+} from "./faceFeatures";
+import { STARTING_FACE_IMAGES } from "./startingFaceImages";
 import { getMyAvatar, saveCustomization } from "../../lib/api/avatars";
 import { updateProfile } from "../../lib/api/profiles";
 import { useAuthStore } from "../../lib/stores/useAuthStore";
@@ -47,6 +56,8 @@ type CategoryId =
   | "face"
   | "eyes"
   | "brows"
+  | "nose"
+  | "mouth"
   | "hair"
   | "facialHair"
   | "extras";
@@ -57,6 +68,8 @@ const CATEGORIES: { id: CategoryId; label: string }[] = [
   { id: "face", label: "Face" },
   { id: "eyes", label: "Eyes" },
   { id: "brows", label: "Brows" },
+  { id: "nose", label: "Nose" },
+  { id: "mouth", label: "Mouth" },
   { id: "hair", label: "Hair" },
   { id: "facialHair", label: "Facial hair" },
   { id: "extras", label: "Extras" },
@@ -69,10 +82,15 @@ const STAGE_FRAMING: Record<CategoryId, StageFraming> = {
   face: "face",
   eyes: "face",
   brows: "face",
+  nose: "face",
+  mouth: "face",
   hair: "bust",
   facialHair: "face",
   extras: "face",
 };
+
+/** Styles that hang over the face: tied back, in the preview only, while you shape it. */
+const TIE_BACK = new Set(["sidePart", "bob", "longStraight", "wavy", "curly", "braids"]);
 
 const BODY_SLIDERS: {
   key: keyof BodyAdjust;
@@ -169,9 +187,60 @@ function ChipRow({
   );
 }
 
+function SliderRow({
+  label,
+  low,
+  high,
+  min,
+  max,
+  value,
+  onChange,
+  locked = false,
+  accessibilityLabel = label,
+}: {
+  label: string;
+  low: string;
+  high: string;
+  min: number;
+  max: number;
+  value: number;
+  onChange: (v: number) => void;
+  locked?: boolean;
+  accessibilityLabel?: string;
+}) {
+  return (
+    <View style={[styles.sliderRow, locked && styles.sliderRowLocked]}>
+      <View style={styles.sliderHeader}>
+        <Text style={styles.sliderLabel}>{label}</Text>
+        <Text style={styles.sliderEnds}>
+          {low} · {high}
+        </Text>
+      </View>
+      <Slider
+        minimumValue={min}
+        maximumValue={max}
+        step={0.05}
+        value={value}
+        disabled={locked}
+        onValueChange={onChange}
+        minimumTrackTintColor={colors.accent}
+        maximumTrackTintColor={colors.border}
+        thumbTintColor={colors.accent}
+        accessibilityLabel={accessibilityLabel}
+      />
+    </View>
+  );
+}
+
+const VIEWS = [
+  { label: "Front", angle: 0 },
+  { label: "Angle", angle: -0.7 },
+  { label: "Side", angle: -Math.PI / 2 },
+];
+
 /**
- * The character creator: a live 2D preview pinned at the top, category
- * tabs, and the selected category's options below. Replaces the old
+ * The character creator: a live 3D preview that stays pinned with the
+ * category tabs while you scroll, and the selected category's options below. Replaces the old
  * photo-upload / measurement-only avatar flow — see customization.ts for
  * the full data model this screen edits.
  */
@@ -184,6 +253,7 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
   const userId = session?.user.id;
 
   const [customization, setCustomization] = useState<Customization>(DEFAULT_CUSTOMIZATION);
+  const [turnTo, setTurnTo] = useState<{ angle: number }>();
   const [activeCategory, setActiveCategory] = useState<CategoryId>("body");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
@@ -317,6 +387,50 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
     []
   );
 
+  const shapingFace = ["face", "eyes", "brows", "nose", "mouth"].includes(activeCategory);
+  const tiedBack = shapingFace && TIE_BACK.has(customization.hairStyle);
+  const shown = useMemo(
+    () => (tiedBack ? { ...customization, hairStyle: "ponytail" } : customization),
+    [customization, tiedBack]
+  );
+
+  /** The sliders of one part of the face, and a way back to where they started. */
+  function renderFaceSliders(group: FaceGroup) {
+    const defs = FACE_SLIDERS.filter((s) => s.group === group);
+    const moved = defs.some((s) => customization.face.sliders[s.key]);
+    return (
+      <>
+        {defs.map((s) => (
+          <SliderRow
+            key={s.key}
+            label={s.label}
+            low={s.low}
+            high={s.high}
+            min={-1}
+            max={1}
+            value={customization.face.sliders[s.key] ?? 0}
+            onChange={(v) => setCustomization((prev) => ({ ...prev, face: setFaceSlider(prev.face, s.key, v) }))}
+            accessibilityLabel={group === "face" ? s.label : `${group} ${s.label}`}
+          />
+        ))}
+        {moved && (
+          <Pressable
+            onPress={() =>
+              setCustomization((prev) => ({
+                ...prev,
+                face: defs.reduce((face, s) => setFaceSlider(face, s.key, 0), prev.face),
+              }))
+            }
+            accessibilityRole="button"
+            style={styles.resetButton}
+          >
+            <Text style={styles.resetText}>Reset these</Text>
+          </Pressable>
+        )}
+      </>
+    );
+  }
+
   function renderCategory() {
     switch (activeCategory) {
       case "body":
@@ -338,26 +452,17 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
             {BODY_SLIDERS.map((def) => {
               const locked = usingMeasurements && (def.key === "height" || def.key === "volume");
               return (
-                <View key={def.key} style={[styles.sliderRow, locked && styles.sliderRowLocked]}>
-                  <View style={styles.sliderHeader}>
-                    <Text style={styles.sliderLabel}>{def.label}</Text>
-                    <Text style={styles.sliderEnds}>
-                      {def.low} · {def.high}
-                    </Text>
-                  </View>
-                  <Slider
-                    minimumValue={def.min}
-                    maximumValue={def.max}
-                    step={0.05}
-                    value={customization.body[def.key]}
-                    disabled={locked}
-                    onValueChange={(v: number) => setBody(def.key, v)}
-                    minimumTrackTintColor={colors.accent}
-                    maximumTrackTintColor={colors.border}
-                    thumbTintColor={colors.accent}
-                    accessibilityLabel={def.label}
-                  />
-                </View>
+                <SliderRow
+                  key={def.key}
+                  label={def.label}
+                  low={def.low}
+                  high={def.high}
+                  min={def.min}
+                  max={def.max}
+                  value={customization.body[def.key]}
+                  onChange={(v) => setBody(def.key, v)}
+                  locked={locked}
+                />
               );
             })}
             {usingMeasurements && (
@@ -379,12 +484,39 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
         );
       case "face":
         return (
-          <ChipRow
-            options={FACE_SHAPES}
-            selected={customization.faceShape}
-            onSelect={(id) => update({ faceShape: id as FaceShape })}
-          />
+          <>
+            <Text style={styles.sectionLabel}>Start from the closest face</Text>
+            <View style={styles.faceRow}>
+              {STARTING_FACES.map((f) => {
+                const active = sameFace(customization.face, f.face);
+                return (
+                  <Pressable
+                    key={f.id}
+                    onPress={() => update({ face: { blend: [...f.face.blend], sliders: { ...f.face.sliders } } })}
+                    accessibilityRole="button"
+                    accessibilityLabel={`Face ${f.id}`}
+                    accessibilityState={{ selected: active }}
+                    style={[styles.faceTile, active && styles.faceTileActive]}
+                  >
+                    <Image source={STARTING_FACE_IMAGES[f.id]} style={styles.faceImage} />
+                  </Pressable>
+                );
+              })}
+            </View>
+            <Text style={styles.sliderNote}>Picking one replaces your face, eye, brow, nose and mouth sliders.</Text>
+            <Text style={[styles.sectionLabel, styles.sectionGap]}>Outline</Text>
+            <ChipRow
+              options={FACE_SHAPES}
+              selected={customization.faceShape}
+              onSelect={(id) => update({ faceShape: id as FaceShape })}
+            />
+            <Text style={[styles.sectionLabel, styles.sectionGap]}>Then make it yours</Text>
+            {renderFaceSliders("face")}
+          </>
         );
+      case "nose":
+      case "mouth":
+        return renderFaceSliders(activeCategory);
       case "eyes":
         return (
           <>
@@ -400,6 +532,7 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
               selected={customization.eyeColor}
               onSelect={(hex) => update({ eyeColor: hex })}
             />
+            {renderFaceSliders("eyes")}
           </>
         );
       case "brows":
@@ -417,6 +550,7 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
               selected={customization.eyebrowColor}
               onSelect={(hex) => update({ eyebrowColor: hex })}
             />
+            {renderFaceSliders("brows")}
           </>
         );
       case "hair":
@@ -518,7 +652,10 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
   return (
     <View style={styles.container}>
       <ScrollView
-        contentContainerStyle={[styles.content, { paddingTop: insets.top + 16 }]}
+        style={{ marginTop: insets.top }}
+        contentContainerStyle={styles.content}
+        // The preview and tabs: a slider you cannot see working is no use.
+        stickyHeaderIndices={[3]}
         keyboardShouldPersistTaps="handled"
       >
         <View style={styles.headerRow}>
@@ -539,14 +676,28 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
           you&apos;ll show up in try-on, no photo required.
         </Text>
 
+        <View style={styles.pinned}>
         <View style={styles.previewWrap}>
           <HumanStage
-            customization={customization}
+            customization={shown}
             measurements={measurements}
             framing={STAGE_FRAMING[activeCategory]}
+            turnTo={turnTo}
             style={styles.stage}
           />
-          <Text style={styles.previewHint}>Drag to turn</Text>
+          <View style={styles.viewRow}>
+            {VIEWS.map((v) => (
+              <Pressable
+                key={v.label}
+                onPress={() => setTurnTo({ angle: v.angle })}
+                accessibilityRole="button"
+                accessibilityLabel={`${v.label} view`}
+                style={styles.viewButton}
+              >
+                <Text style={styles.viewText}>{v.label}</Text>
+              </Pressable>
+            ))}
+          </View>
         </View>
 
         <ScrollView
@@ -571,8 +722,12 @@ export function CharacterCreatorScreen({ onboarding = false }: CharacterCreatorS
             );
           })}
         </ScrollView>
+        </View>
 
-        <View style={styles.optionsCard}>{renderCategory()}</View>
+        <View style={styles.optionsCard}>
+          {tiedBack && <Text style={styles.tiedNote}>Your hair is tied back here so you can see your face.</Text>}
+          {renderCategory()}
+        </View>
 
         {saveError && <Text style={styles.errorText}>{saveError}</Text>}
 
@@ -651,16 +806,64 @@ const styles = StyleSheet.create({
     marginBottom: spacing.md,
   },
   stage: {
-    height: 380,
+    height: 320,
     width: "100%",
   },
-  previewHint: {
+  pinned: {
+    backgroundColor: colors.bg,
+    zIndex: 1,
+  },
+  viewRow: {
     position: "absolute",
     bottom: spacing.sm,
     alignSelf: "center",
-    fontFamily: fonts.body,
+    flexDirection: "row",
+    gap: 6,
+  },
+  viewButton: {
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+    borderRadius: radius.pill,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  viewText: {
+    fontFamily: fonts.medium,
     fontSize: 12,
-    color: colors.faint,
+    color: colors.muted,
+  },
+  faceRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  faceTile: {
+    width: "23%",
+    aspectRatio: 0.9,
+    borderRadius: radius.md,
+    borderWidth: 2,
+    borderColor: colors.border,
+    overflow: "hidden",
+  },
+  faceTileActive: {
+    borderColor: colors.accent,
+  },
+  faceImage: {
+    width: "100%",
+    height: "100%",
+  },
+  sectionGap: {
+    marginTop: spacing.md,
+  },
+  resetButton: {
+    alignSelf: "flex-start",
+    paddingVertical: spacing.sm,
+  },
+  resetText: {
+    fontFamily: fonts.medium,
+    fontSize: 14,
+    color: colors.accent,
   },
   sliderGroupLabel: {
     fontFamily: fonts.displayMed,
@@ -695,6 +898,12 @@ const styles = StyleSheet.create({
     fontSize: 13,
     color: colors.muted,
     marginTop: spacing.md,
+  },
+  tiedNote: {
+    fontFamily: fonts.body,
+    fontSize: 13,
+    color: colors.muted,
+    marginBottom: spacing.sm,
   },
   tabsRow: {
     gap: spacing.xs,

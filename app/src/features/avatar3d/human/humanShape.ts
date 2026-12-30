@@ -39,6 +39,8 @@ export type HumanShape = {
   eyes: EyeShapeId;
   /** Blend of the three facial-feature families; all zero is the even mix. */
   features: [number, number, number];
+  /** Face sliders by key, -1..1; see creator/faceFeatures.ts. */
+  faceSliders: Readonly<Record<string, number | undefined>>;
   heightCm?: number;
   weightKg?: number;
 };
@@ -56,6 +58,7 @@ export const DEFAULT_HUMAN_SHAPE: HumanShape = {
   face: "oval",
   eyes: "almond",
   features: [0, 0, 0],
+  faceSliders: {},
 };
 
 const clamp = (v: number, lo: number, hi: number): number => (Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : 0);
@@ -131,6 +134,9 @@ export function resolveShapeWeights(shape: HumanShape, manifest: HumanManifest):
     const v = clamp(shape.features[i] ?? 0, 0, 1);
     if (v > 0) w[name] = v;
   });
+  for (const [key, value] of Object.entries(shape.faceSliders)) {
+    if (value) setPair(w, value, `F_${key}_hi`, `F_${key}_lo`, LIMIT.unit);
+  }
 
   // -- stature ---------------------------------------------------------------
   const tall = manifest.targets.Tall?.metrics.stature ?? 0.12;

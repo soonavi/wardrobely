@@ -26,7 +26,7 @@ const args = Object.fromEntries(
   }, []),
 );
 if (!args.dist || !args.out) {
-  console.error('usage: run.mjs --dist <expo web export dir> --out <screenshot dir> [--scenario returning|new-user|photos|layers|accessories|together] [--only name,name]');
+  console.error('usage: run.mjs --dist <expo web export dir> --out <screenshot dir> [--scenario returning|new-user|photos|layers|accessories|together|face] [--only name,name]');
   process.exit(2);
 }
 const DIST = path.resolve(args.dist);
@@ -186,6 +186,22 @@ const steps = typeof args.steps === 'string' ? JSON.parse(fs.readFileSync(path.r
 for (const step of steps) {
   if (step.go) await go(step.go, step.wait);
   if (step.tap) await tapText(step.tap, step);
+  if (step.slide) {
+    // { slide: "accessibility label", to: 0..1 } - drags the thumb, as a finger would
+    const el = page.getByLabel(step.slide, { exact: true }).first();
+    await el.scrollIntoViewIfNeeded().catch(() => {});
+    const b = await el.boundingBox();
+    if (!b) problems.push(`[slide ${step.slide}] not found`);
+    else {
+      const y = b.y + b.height / 2;
+      await page.mouse.move(b.x + b.width / 2, y);
+      await page.mouse.down();
+      await page.mouse.move(b.x + b.width * step.to, y, { steps: 6 });
+      await page.mouse.up();
+      await settle(500);
+    }
+  }
+  if (step.press) await page.getByLabel(step.press, { exact: true }).first().click({ timeout: 4000 }).catch((e) => problems.push(`[press ${step.press}] ${e.message.split('\n')[0]}`));
   if (step.fill) await page.locator('input:visible').last().fill(step.fill);
   if (step.drag) {
     const box = { x: 195, y: step.drag.y ?? 300 };

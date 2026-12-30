@@ -576,6 +576,83 @@
         "wait": 8000,
         "shot": "06-reopened"
       }
+    ],
+    "face": [
+      {
+        "go": "/create-avatar",
+        "wait": 6500
+      },
+      {
+        "tap": "Face",
+        "wait": 1800,
+        "shot": "01-gallery"
+      },
+      {
+        "press": "Face 9",
+        "wait": 2000,
+        "shot": "02-picked"
+      },
+      {
+        "slide": "Jaw",
+        "to": 0.95
+      },
+      {
+        "slide": "Chin length",
+        "to": 0.9,
+        "wait": 1200,
+        "shot": "03-jaw-and-chin"
+      },
+      {
+        "tap": "Nose",
+        "wait": 1200
+      },
+      {
+        "press": "Side view",
+        "wait": 1500
+      },
+      {
+        "slide": "nose Bridge",
+        "to": 0.98,
+        "wait": 1500,
+        "shot": "04-nose-side"
+      },
+      {
+        "press": "Front view",
+        "wait": 1200
+      },
+      {
+        "tap": "Mouth",
+        "wait": 900
+      },
+      {
+        "slide": "mouth Lower lip",
+        "to": 0.95,
+        "wait": 1500,
+        "shot": "05-mouth"
+      },
+      {
+        "tap": "Save",
+        "wait": 2500
+      },
+      {
+        "go": "/character",
+        "wait": 5000,
+        "shot": "06-viewer"
+      },
+      {
+        "go": "/create-avatar",
+        "wait": 6000
+      },
+      {
+        "tap": "Face",
+        "wait": 2000
+      },
+      {
+        "slide": "Jaw",
+        "to": 0.95,
+        "wait": 800,
+        "shot": "07-reopened"
+      }
     ]
   },
   "photoGarments": [

@@ -7,7 +7,7 @@
  * designing is the thing you will be dressed as — not a 2D drawing standing
  * in for it.
  */
-import React, { useCallback, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { PanResponder, Platform, StyleSheet, View, type StyleProp, type ViewStyle } from "react-native";
 import * as THREE from "three";
 import { ContactShadows } from "@react-three/drei/native";
@@ -26,15 +26,18 @@ export type StageFraming = "full" | "bust" | "face";
 const FRAMING: Record<StageFraming, { target: number; distance: number }> = {
   full: { target: 0.52, distance: 2.32 },
   bust: { target: 0.84, distance: 0.98 },
-  face: { target: 0.925, distance: 0.52 },
+  face: { target: 0.93, distance: 0.43 },
 };
 
 const DRAG_RADIANS_PER_PIXEL = 0.011;
 
 function Turntable({ rotation, children }: { rotation: React.RefObject<number>; children: React.ReactNode }) {
   const ref = useRef<THREE.Group>(null);
-  useFrame(() => {
-    if (ref.current) ref.current.rotation.y = rotation.current ?? 0;
+  useFrame((_state, delta) => {
+    const goal = rotation.current ?? 0;
+    const group = ref.current;
+    // Close behind a finger, a smooth turn for a button.
+    if (group) group.rotation.y += (goal - group.rotation.y) * (1 - Math.exp(-delta * 18));
   });
   return <group ref={ref}>{children}</group>;
 }
@@ -66,6 +69,8 @@ export interface HumanStageProps {
   interactive?: boolean;
   /** Starting rotation in radians (0 faces the camera). */
   initialRotation?: number;
+  /** Turn to this angle when it changes. Dragging still works from there. */
+  turnTo?: { angle: number };
   style?: StyleProp<ViewStyle>;
   background?: string;
   onReady?: (info: { statureCm: number }) => void;
@@ -78,12 +83,16 @@ export function HumanStage({
   framing = "full",
   interactive = true,
   initialRotation = 0,
+  turnTo,
   style,
   background = colors.bg,
   onReady,
 }: HumanStageProps) {
   const rotation = useRef(initialRotation);
   const dragStart = useRef(0);
+  useEffect(() => {
+    if (turnTo) rotation.current = turnTo.angle;
+  }, [turnTo]);
   const [statureM, setStatureM] = useState(1.66);
 
   const responder = useMemo(

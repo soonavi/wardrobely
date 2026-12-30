@@ -231,7 +231,7 @@ def hair_parts(ctx) -> list[Part]:
         out.append(Part(
             name=f"Hair_{style}", positions=p.P, tris=p.tris, uvs=p.uv, weld=p.weld,
             material=Material(f"Hair_{style}", color=(0.2, 0.13, 0.09, 1), roughness=0.5, double_sided=True, role="hair"),
-            kind="hair", bind_surface="hair", visible=(style == "short"),
+            kind="hair", bind_surface="head", visible=(style == "short"),
             meta={"id": style, "offset": "world", "texture": f"hair_{source}"},
         ))
     return out
