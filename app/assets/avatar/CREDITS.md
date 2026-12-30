@@ -1,17 +1,27 @@
-# Avatar asset credits
+# Where the avatar's assets come from
 
-| What | Source | Licence |
-| --- | --- | --- |
-| The room the avatar is lit by (`src/features/avatar3d/human/studioRoom.data.ts`), averaged down and with its lamps removed by `tools/stage-light/build.py` | Poly Haven, "Studio Small 09", https://polyhaven.com/a/studio_small_09 | CC0 1.0 |
+Everything in this folder is CC0 1.0 (public domain) or made for Selv; nothing
+here requires a credit. Add a row in the same commit as a file. No file may
+carry a maker's name, logo or web address: look at a new source image closely.
 
-## Tops, jacket, coat (`selv-human.glb`, `cloth_*.jpg`)
+MakeHuman's files are read from the system asset pack the project publishes
+(https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip,
+© MakeHuman Community, https://github.com/makehumancommunity/makehuman). Each file
+used says in its own header "explicitly released as CC0 in september 2020".
 
-Source: MakeHuman 1.3.0 system assets, "clothes" folder
-(https://github.com/makehumancommunity/makehuman, © MakeHuman Community).
-Licence: CC0 1.0 Universal, stated in the header of each file used.
+## Body, skin, hair and face
+
+| File | Source | Licence |
+|---|---|---|
+| Body, eyes, lashes, brows and hair in `selv-human.glb`; `skin_*.jpg`, `hair_*.jpg`, `face_details.jpg` | MakeHuman base mesh and system assets; see `tools/avatar-build/README.md`. A web address in the corner of the hair images is removed; the coils in `hair_afro01.jpg` are drawn by `tools/avatar-build` | CC0 1.0 |
+| `beard.jpg`, and the beards in `selv-human.glb` | Drawn by `tools/avatar-build/selv_avatar/beard_texture.py` and `beards.py`; no picture goes in | Selv's own |
+
+## Tops, jacket, coat (`cloth_*.jpg`, `selv-human.glb`)
+
+Source: MakeHuman system assets, "clothes" folder, CC0 1.0.
 
 | Shipped as | Made from |
-| --- | --- |
+|---|---|
 | tank, tee, crop | `male_casualsuit06` |
 | longsleeve, sweater, hoodie | `male_casualsuit02` |
 | shirt | `male_casualsuit03` |
@@ -24,8 +34,6 @@ occlusion images. The meshes were cut, refitted and finished, and seams, ribs,
 stitches, pockets, buttons, hood and cords were added, by
 `tools/avatar-build/selv_avatar/tops.py`.
 
-# Where the avatar's assets come from
-
 ## Trousers, skirts and dresses
 
 | File | Source | Licence |
@@ -33,29 +41,18 @@ stitches, pockets, buttons, hood and cords were added, by
 | `cloth_jeans.jpg`, and the folds in `cloth_trousers.jpg` | MakeHuman system assets, `clothes/male_casualsuit03` (diffuse and normal maps), label and pocket emblem removed | CC0 1.0 |
 | Jeans, trousers and shorts in `selv-human.glb` | the same garment's mesh, re-cut and hung by `tools/avatar-build` | CC0 1.0 |
 | Leggings in `selv-human.glb` | MakeHuman system assets, `clothes/female_sportsuit01` (mesh only) | CC0 1.0 |
-| `cloth_leggings.jpg`, `cloth_skirt.jpg`, `cloth_dress.jpg`; skirts and dresses | drawn and cut by `tools/avatar-build` | original |
-
-MakeHuman's files each say "explicitly released as CC0 in september 2020";
-pack: https://files.makehumancommunity.org/asset_packs/makehuman_system_assets/makehuman_system_assets_cc0.zip
-
-# Third-party assets in this folder
-
-Everything here is CC0 1.0 (public domain); no credit is required.
+| `cloth_leggings.jpg`, `cloth_skirt.jpg`, `cloth_dress.jpg`; skirts and dresses | drawn and cut by `tools/avatar-build` | Selv's own |
 
 ## Shoes
 
-`shoe_sneakers.jpg`, `shoe_boots.jpg`, `shoe_flats.jpg` and the parts `G_sneakers`, `G_boots`, `G_flats` of `selv-human.glb`.
+| File | Source | Licence |
+|---|---|---|
+| Uppers of `G_sneakers`, `G_boots`, `G_flats` in `selv-human.glb` | shape of `shoes02`, `shoes03` and `shoes01`, MakeHuman system assets | CC0 1.0 |
+| `shoe_flats.jpg` | diffuse and normal maps of `shoes01`, an unbranded leather shoe | CC0 1.0 |
+| `shoe_sneakers.jpg`, `shoe_boots.jpg` | seams, stitching and grain drawn by `tools/avatar-build/selv_avatar/footwear.py` | Selv's own |
 
-- Shape of the uppers: `shoes02`, `shoes03` and `shoes01` from MakeHuman's system assets
-  (`makehuman_system_assets_cc0.zip`, https://files.makehumancommunity.org). Each file's own header says
-  "explicitly released as CC0 in september 2020".
-- `shoe_flats.jpg` is made from the diffuse and normal maps of `shoes01`, an unbranded leather shoe.
-- Nothing is taken from the textures of `shoes02`, `shoes05` or `shoes06`, which show sneaker brands. The sneaker's
-  and the boot's seams, stitching and grain are drawn by `tools/avatar-build/selv_avatar/footwear.py`.
-
-# Avatar images: where the cloth came from
-
-Everything here is CC0 1.0 or made for Selv. Add a row in the same commit as a file.
+Nothing is taken from the textures of `shoes02`, `shoes05` or `shoes06`, which
+show sneaker brands.
 
 ## Cloth (`tools/fabric-maps/build.py`)
 
@@ -84,9 +81,8 @@ Everything here is CC0 1.0 or made for Selv. Add a row in the same commit as a f
 | `fabric_chunky.jpg`, `fabric_rib.jpg` | knitted stitches | drawn by `tools/fabric-maps/build.py` | Selv's own | |
 | `fabric_rumple.jpg` | creases | simulated by `tools/fabric-maps/wrinkles.py` | Selv's own | |
 
-# Avatar assets
+## Light
 
-| File | Source | Licence |
+| What | Source | Licence |
 |---|---|---|
-| `beard.jpg` | Drawn by `tools/avatar-build/selv_avatar/beard_texture.py`; no picture goes in | Original |
-| Everything else here | MakeHuman base mesh and system assets; see `tools/avatar-build/README.md` | CC0 1.0 |
+| The room the avatar is lit by (`src/features/avatar3d/human/studioRoom.data.ts`), averaged down and with its lamps removed by `tools/stage-light/build.py` | Poly Haven, "Studio Small 09", https://polyhaven.com/a/studio_small_09 | CC0 1.0 |

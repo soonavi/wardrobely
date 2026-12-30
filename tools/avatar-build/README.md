@@ -18,7 +18,7 @@ curl -fLO https://files.makehumancommunity.org/asset_packs/makehuman_system_asse
 unzip -q makehuman_system_assets_cc0.zip
 # sha256 b542127a8e25547c7c29c19f2d1d2adb9a664c80396ecd694095dbc8028a0107
 
-# build (about 80 s; most of it the images - leave out --textures if they have not changed)
+# build (about 80 s without --textures, longer with; leave it out if the images have not changed)
 cd tools/avatar-build
 ../../.venv/bin/python -m selv_avatar.build \
   --data /tmp/mh/anny/data/mpfb2 \
@@ -112,7 +112,9 @@ each joint.
 **Surface binding** is why adding a garment costs only its triangles: each
 vertex stores the three helper vertices it hangs from and barycentric weights;
 the runtime (`app/src/features/avatar3d/human/humanRig.ts`) rebuilds it from the
-reshaped body. Nothing wearable has morph targets.
+reshaped body. Nothing wearable has morph targets. The fourth number of `_BIND`
+is 0, or 1 + the index of the vertex this one was cut from: the runtime uses it
+to move both sides of a pattern seam together.
 
 **Targets are calibrated to physical units** at build time by measuring the
 mesh: 12 cm of stature, 7 BMI points, 9 cm of girth per unit weight — the units
@@ -182,21 +184,24 @@ preview/       headless three.js renderer that runs the app's own runtime
 
 ## Known limits
 
-- **15 MB, plus 3 MB of images.** Most of it is garment and hair geometry. Quantising positions
-  would roughly halve it but needs `KHR_mesh_quantization`; left for when size
-  matters.
+- **22 MB, plus 14 MB of images.** The test's ceiling for the file is 22,000,000
+  bytes and it is nearly there: a new part has to take its room from an old one.
+  Most of it is garment and hair geometry. Quantising positions would roughly
+  halve it but needs `KHR_mesh_quantization`.
 - **Hair does not move,** and each style is one cut: the afro and curls are the
   least natural up close.
-- **A full beard is painted on**, so it has no depth in profile.
 - **Three shoes stand for all of them:** a court sneaker, a Chelsea boot and a
   loafer. Sandals and heels are drawn as the loafer.
 - **Skirts and trousers hang once, at build time,** on the neutral body in the
-  standing pose (about 100 s of the build). The app carries those folds to
+  standing pose (most of the build). The app carries those folds to
   every other shape; `skirtFit.ts` keeps legs from coming through.
 - **Other loose garments are a hang heuristic, not cloth simulation.** Fine at a
   standing pose; they do not swing or fold.
 - **Weights far above MakeHuman's maximum extrapolate.** BMI is clamped at
   roughly 45; the folds are smoothed so it stays a body, but accuracy falls off.
+  On a man near that limit a tank top still shows slits of skin in the folds at
+  the side of the back. The base layer does not. Look at such bodies, front and
+  back, after changing a garment: the ordinary ones hide this.
 - **Garment photos are fitted at runtime,** not baked: see
   `app/src/features/avatar3d/human/garmentPhoto.ts`. It uses each garment's rest
   positions and arm weights, so a new template needs nothing extra here.

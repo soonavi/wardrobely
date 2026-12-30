@@ -67,6 +67,18 @@ describe("drapeOverShoes", () => {
     expect(Math.max(...radii(leg, () => true))).toBeLessThan(0.08);
   });
 
+  it("keeps a turned-in hem behind the cloth it is turned in from", () => {
+    const outer = tubes(() => 0.055, 0.06, 0.4), inner = tubes(() => 0.052, 0.06, 0.08);
+    const both = Float32Array.from([...outer, ...inner]);
+    drapeOverShoes(both, shoe);
+    const r = (i: number) => Math.hypot(Math.abs(both[i]) - 0.15, both[i + 2]);
+    // The first ring of each: the same directions, at the same height.
+    for (let k = 0; k < 96; k++) {
+      expect(r(k * 3) - r(outer.length + k * 3)).toBeGreaterThan(0.002);
+      expect(r(outer.length + k * 3)).toBeGreaterThan(0.07);
+    }
+  });
+
   it("does nothing to wide trousers, or to shorts", () => {
     expect(drapeOverShoes(tubes(() => 0.12, 0.06, 0.4), shoe)).toBe(false);
     expect(drapeOverShoes(tubes(() => 0.05, 0.45, 0.8), shoe)).toBe(false);

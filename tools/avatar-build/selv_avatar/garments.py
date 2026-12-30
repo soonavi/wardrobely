@@ -209,10 +209,10 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
     """The always-on base layer. The body underneath is anatomically shaped;
     this is what makes the avatar presentable with nothing else equipped."""
     top = tops.base_top(suit, suit.y_underbust - 0.045)
-    bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, min_gap=0.003).compact()
+    bottom = finish(suit, cut_bottom(suit, suit.y_hip + 0.055, 0.2), 0.004, levels=2, min_gap=0.003).compact()
     return {
         "base_top": (top, {"slot": "base", "label": "Base top", "layer": 0, "vest": True, "relax": [top.chest, 24]}),
-        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}, "relax": [len(bottom.V), 10]}),
+        "base_bottom": (bottom, {"slot": "base", "label": "Base bottom", "layer": 0, "cut": {"waist": suit.y_hip + 0.055}, "relax": [len(bottom.V), 24]}),
     }
 
 
@@ -220,7 +220,7 @@ def _base(suit: Suit) -> dict[str, tuple[Cloth, dict]]:
 # part emission
 # --------------------------------------------------------------------------
 def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] | None = None, lapels: bool = False,
-                  reach: float = 0.03, border: float = 0.03, bare_arms: bool = False) -> list[list[int]]:
+                  reach: float = 0.03, border: float = 0.03, bare_arms: bool = False, loose: bool = False) -> list[list[int]]:
     """Vertices safely under this garment, as [start, end) runs of MH ids: of
     the body, and of the tights and skirt that other garments are bound to, so the runtime
     can drop the skin and the parts of inner garments that nobody can see.
@@ -238,7 +238,7 @@ def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] |
     if lapels:                      # what the V of a coat shows
         shown = (P[:, 2] > suit.torso_z) & (np.abs(P[:, 0]) < 0.11) & (P[:, 1] > suit.y_chest - 0.14)
         body_ids, P = body_ids[~shown], P[~shown]
-    lo, hi = c.V.min(axis=0) - reach, c.V.max(axis=0) + reach
+    lo, hi = c.V.min(axis=0) - 0.05, c.V.max(axis=0) + 0.05
     cand = np.all((P >= lo) & (P <= hi), axis=1)
     if not cand.any():
         return []
@@ -260,6 +260,10 @@ def _hidden_verts(suit: Suit, c: Cloth, skirt: bool, seam: tuple[float, float] |
         rim = rim[(rim[:, 1] < seam[0]) | (rim[:, 1] > seam[1]) | (np.abs(rim[:, 0]) > 0.3)]
     edge = cKDTree(rim)
     far_from_edge = edge.query(P[cand])[0] > border
+    if loose:
+        # a loose top stands well off the small of the back, where a heavy
+        # body's folds would come through it
+        near |= (far < 0.05) & (edge.query(P[cand])[0] > 0.09)
     ids = np.sort(body_ids[cand][near & far_from_edge])
     runs: list[list[int]] = []
     for i in ids:
@@ -426,6 +430,7 @@ def garment_parts(ctx) -> list[Part]:
             # not swing every time the triangle under it tilts.
             meta={"id": name, **meta, **({} if vest else {"offset": "world"}),
                   "hides": _hidden_verts(suit, c, skirt, seam, meta["slot"] == "outer",
+                                         loose=bool(shell) and meta["slot"] == "top",
                                          border=0.014 if vest else 0.032 if skin else 0.03, bare_arms=bare or vest)},
         ))
     return parts

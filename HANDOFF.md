@@ -37,8 +37,9 @@ optionally, two numbers. That is a product decision as much as a privacy one
 | Avatar | ~50 three.js primitives | Human mesh, 53-bone rig, 33 calibrated shape targets |
 | First screen for a new user | 2D SVG bust | Live 3D character in the creator |
 | Body | 5 fixed presets | Presets + 8 sliders; profile height/weight solved onto the mesh |
-| Garments on the avatar | Tinted primitives | 22 fitted templates chosen from category + name, over a base layer |
-| Hair / brows / beard / glasses | Sphere caps and boxes | 12 hairstyles (strand images), 4 brows, lashes, 4 beards (strands), glasses, earrings |
+| Garments on the avatar | Tinted primitives | 22 modelled templates with seams, folds and a cloth weave chosen from category + name, over a base layer |
+| Light | Flat | A photographed room, soft shadows, three quality tiers that step down by themselves |
+| Hair / brows / beard / glasses | Sphere caps and boxes | 12 hairstyles (strand images), 4 brows, lashes, 4 beards (loose hairs), glasses, earrings |
 | Face | 5 outlines, 4 eye shapes | Those plus 12 starting faces and 35 sliders, set by eye: still no photo |
 | Skin and eyes | Flat colour | Photographed skin tinted to the chosen tone, photographed iris |
 | Web | Could not build | Builds and runs (`react-native-web` added) |
@@ -60,7 +61,7 @@ Where things live:
 
 ```bash
 cd app && npm ci
-npm run typecheck && npm test -- --ci && npm run lint     # 493 tests
+npm run typecheck && npm test -- --ci && npm run lint     # 644 tests
 
 # see the screens
 EXPO_PUBLIC_SUPABASE_URL=https://selvtest.supabase.co EXPO_PUBLIC_SUPABASE_ANON_KEY=test-anon-key \
@@ -81,14 +82,21 @@ verified in headless Chromium (software GL) and in Jest. The web renderer and
 the native one share the runtime but not the GL stack. Specifically unproven on
 expo-gl:
 
-- loading a 13 MB `.glb` through expo-asset on a mid-range phone (time, memory);
+- loading a 22 MB `.glb` and up to 14 MB of images through expo-asset on a mid-range phone (time, memory);
 - skinned meshes with alpha-blended parts (brows, lashes, beards);
-- frame rate with a full outfit;
+- frame rate with a full outfit. In software-rendered Chromium the studio
+  takes about 270 ms a frame until it steps down a tier (some five seconds in),
+  where the old light took 73; after that they are equal. The webcheck scenario
+  `face` fails there for that reason: its second "Face" tap lands in those
+  seconds and times out. With 16 s waits it passes;
+- the cost of reshaping a dressed body, which the app does on the CPU at every
+  slider step. In Node on this machine: base layer 19 ms (was 9), tee, jeans
+  and sneakers 59 (was 11), sweater under a coat 96 (was 52);
 - the studio's half-float environment and its shadow filter (36 map reads per
   lamp, two lamps). `studioQuality.ts` steps down by itself when frames are
   slow, but its thresholds have only been tested with made-up frame times.
 
-The asset was built to minimise that risk — no textures, no compressed
+The asset was built to minimise that risk — no images inside the `.glb`, no compressed
 geometry, no GPU morph targets — and `HumanAvatar` falls back to the old
 primitive avatar if the mesh fails to load, so the worst case is the old app,
 not a blank screen. But that is a design intention, not a measurement.
@@ -166,6 +174,10 @@ any as rejected, that is a revert:
   tests. `humanAvatar.test.ts` checks the file against the creator's options
   and the garment template list, so adding a hairstyle or a template to one
   side and not the other fails CI.
+- **The `.glb` is almost at its size limit** (21.94 of 22.00 MB, tested). It was
+  16 MB until the modelled garments; the limit was raised for them.
+- **Every shipped image must be free of brand marks.** Several CC0 sources had
+  them. `app/assets/avatar/CREDITS.md` lists each source and what was removed.
 - **Target names are a contract.** The original eight (Short/Tall, Thin/Heavy,
   ChestSmall/ChestLarge, HipNarrow/HipWide) are kept; the build refuses a new
   name that contains a word the legacy fuzzy matcher in `bodyModel.ts` would
